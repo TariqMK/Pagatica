@@ -1,4 +1,4 @@
-"""Pagatica's main window: book sidebar, chapter editor and live page preview."""
+"""Pagatica's main window: four stages (Write, Design, Check, Publish) for one book."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import logging
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QSize, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -20,10 +20,11 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QButtonGroup,
     QComboBox,
     QFileDialog,
-    QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -69,11 +70,21 @@ from ..paths import file_manager_name
 from ..settings import Settings, SettingsStore, add_recent
 from ..styles import STYLES, get_style, preview_css
 from . import theme
-from .dialogs import AboutDialog, CheckReportDialog, LogPathDialog, TextDialog, third_party_text
+from .cards import (
+    CHAPTER_EXCERPT,
+    ChapterCardDelegate,
+    FontCard,
+    LengthBar,
+    ReaderView,
+    Segmented,
+    StyleCard,
+    excerpt_of,
+    status_dot,
+)
+from .dialogs import AboutDialog, LogPathDialog, TextDialog, third_party_text
 from .widgets import (
     CHAPTER_ID,
     CHAPTER_WORDS,
-    ChapterDelegate,
     ChapterEditor,
     CoverView,
     MarkdownHighlighter,
@@ -128,51 +139,38 @@ class SetChapters(QUndoCommand):
         self.window.apply_chapters(self.before, self.select_before)
 
 
-class BookHeader(QFrame):
-    """The cover, title and author at the top of the sidebar. Selecting it opens Book Details."""
+STAGES = [("write", "Write"), ("design", "Design"), ("check", "Check"), ("publish", "Publish")]
+WORDS_PER_MINUTE = 230
 
-    def __init__(self, on_click, parent=None):
-        super().__init__(parent)
-        self.setObjectName("bookHeader")
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Book details")
-        self.on_click = on_click
-        row = QHBoxLayout(self)
-        row.setContentsMargins(12, 12, 12, 12)
-        row.setSpacing(12)
-        self.cover = CoverView(44, 66)
-        row.addWidget(self.cover, 0, Qt.AlignmentFlag.AlignTop)
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        self.title = QLabel()
-        self.title.setFont(theme.ui_font(weight=QFont.Weight.DemiBold))
-        self.title.setWordWrap(True)
-        self.author = QLabel(objectName="secondaryLabel")
-        self.author.setWordWrap(True)
-        self.meta = QLabel(objectName="metaLabel")
-        text.addStretch()
-        text.addWidget(self.title)
-        text.addWidget(self.author)
-        text.addSpacing(4)
-        text.addWidget(self.meta)
-        text.addStretch()
-        row.addLayout(text, 1)
 
-    def set_selected(self, selected: bool) -> None:
-        self.setProperty("selected", selected)
-        self.style().unpolish(self)
-        self.style().polish(self)
+def reading_time(words: int) -> str:
+    if words == 0:
+        return "no reading time"
+    minutes = max(1, round(words / WORDS_PER_MINUTE))
+    return f"about {minutes} min"
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.on_click()
 
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.on_click()
-        else:
-            super().keyPressEvent(event)
+def count_pictures(book: Book) -> int:
+    return sum(
+        len(re.findall(r"!\[[^\]]*\]\(", c.text)) for c in book.chapters if c.format == MARKDOWN
+    )
+
+
+def _label(text: str = "", name: str = "", wrap: bool = False) -> QLabel:
+    label = QLabel(text)
+    if name:
+        label.setObjectName(name)
+    label.setWordWrap(wrap)
+    return label
+
+
+def _clear(layout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget():
+            item.widget().deleteLater()
+        elif item.layout():
+            _clear(item.layout())
 
 
 class MainWindow(QMainWindow):
@@ -181,19 +179,24 @@ class MainWindow(QMainWindow):
         self.store, self.settings = store, settings
         self.book = Book()
         self.project_path: Path | None = None
-        self.current_id: str | None = None  # None shows Book Details
+        self.current_id: str | None = None
+        self.stage = "write"
         self.undo_stack = QUndoStack(self)
         self._loading = False
         self._threads = []
         self._dlg = None
         self._worker = None
+        self._rev = 0  # Goes up with every change, so a check knows if it is out of date
+        self._check = None  # (issues, built, rev, time) of the last check
+        self._checking = False
+        self._last_export = ""
 
+        theme.install(QApplication.instance())
         self.setWindowTitle("Untitled book[*]")
         self.setWindowIcon(theme.app_icon())
-        self.setUnifiedTitleAndToolBarOnMac(True)
         self.setAcceptDrops(True)
-        self.resize(1280, 800)
-        self.setMinimumSize(900, 560)
+        self.resize(1320, 840)
+        self.setMinimumSize(980, 620)
 
         self.preview_timer = QTimer(self, singleShot=True, interval=250)
         self.preview_timer.timeout.connect(self.refresh_preview)
@@ -203,18 +206,19 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_ui()
         self._build_menus()
-        self._build_toolbar()
         self.apply_theme()
         QApplication.styleHints().colorSchemeChanged.connect(lambda _s: self.apply_theme())
 
         if settings.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode()))
-        if settings.splitter_state:
-            self.splitter.restoreState(QByteArray.fromBase64(settings.splitter_state.encode()))
+        if settings.write_splitter:
+            self.splitter.restoreState(QByteArray.fromBase64(settings.write_splitter.encode()))
         self.preview_action.setChecked(settings.show_preview)
-        self.desk.setVisible(settings.show_preview)
+        self.reader.set_device(settings.preview_device)
+        self.reader.set_text_size(settings.preview_text_size)
 
         self.load_book(Book(), None)
+        self.set_stage(settings.stage if settings.stage in dict(STAGES) else "write")
         for notice in notices or []:
             QTimer.singleShot(0, lambda n=notice: QMessageBox.warning(self, APP_NAME, n))
 
@@ -264,24 +268,32 @@ class MainWindow(QMainWindow):
             "Add a chapter after the selected one",
         )
         self.remove_action = a("Remove Chapter", self.remove_chapter, "Ctrl+Backspace")
-        self.up_action = a("Move Chapter Up", lambda: self.move_chapter(-1), "Ctrl+Alt+Up")
-        self.down_action = a("Move Chapter Down", lambda: self.move_chapter(1), "Ctrl+Alt+Down")
+        self.up_action = a("Move Chapter Up", lambda: self.move_chapter(-1), "Ctrl+Alt+Left")
+        self.down_action = a("Move Chapter Down", lambda: self.move_chapter(1), "Ctrl+Alt+Right")
         self.details_action = a("Book Details", self.show_details, "Ctrl+Shift+D")
         self.check_action = a(
             "Check Book",
-            self.check,
+            self.check_now,
             "Ctrl+Shift+K",
             "book-check",
             "Check the book for problems before you export",
         )
         self.preview_action = a(
-            "Show Preview",
+            "Show Preview While Writing",
             self.toggle_preview,
             "Ctrl+Alt+P",
             "panel-right",
-            "Show or hide the page preview",
+            "Show or hide the reader beside the editor",
         )
         self.preview_action.setCheckable(True)
+
+        self.stage_group = QActionGroup(self)
+        self.stage_actions: dict[str, QAction] = {}
+        for n, (key, label) in enumerate(STAGES, 1):
+            act = a(label, lambda _c=False, k=key: self.set_stage(k), f"Ctrl+{n}")
+            act.setCheckable(True)
+            self.stage_group.addAction(act)
+            self.stage_actions[key] = act
 
         self.style_group = QActionGroup(self)
         self.style_actions: dict[str, QAction] = {}
@@ -294,10 +306,10 @@ class MainWindow(QMainWindow):
 
         self.font_group = QActionGroup(self)
         self.font_actions: dict[str, QAction] = {}
-        font_choices = [(DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY)] + [
+        self.font_choices = [(DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY)] + [
             (key, f.name, f.summary) for key, f in FONTS.items()
         ]
-        for key, name, summary in font_choices:
+        for key, name, summary in self.font_choices:
             act = QAction(name, self, checkable=True)
             act.setToolTip(summary)
             act.triggered.connect(lambda _c=False, k=key: self.set_font(k))
@@ -403,6 +415,8 @@ class MainWindow(QMainWindow):
         book.addActions([self.check_action, self.export_action])
 
         view = bar.addMenu("&View")
+        view.addActions(list(self.stage_actions.values()))
+        view.addSeparator()
         view.addAction(self.preview_action)
 
         help_menu = bar.addMenu("&Help")
@@ -410,81 +424,101 @@ class MainWindow(QMainWindow):
         help_menu.addSeparator()
         help_menu.addActions([self.licences_action, self.about_action])
 
-    def _build_toolbar(self):
-        tb = QToolBar("Toolbar", self)
-        tb.setObjectName("toolbar")
-        tb.setMovable(False)
-        tb.setFloatable(False)
-        tb.setIconSize(QSize(18, 18))
-        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        tb.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
-        tb.addAction(self.add_action)
-        tb.addAction(self.import_action)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        tb.addWidget(spacer)
-
-        self.style_button = QToolButton()
-        self.style_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.style_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.style_button.setToolTip("Reading style of the book")
-        style_menu = QMenu(self.style_button)
-        style_menu.addActions(list(self.style_actions.values()))
-        self.style_button.setMenu(style_menu)
-        tb.addWidget(self.style_button)
-
-        self.font_button = QToolButton()
-        self.font_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.font_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.font_button.setToolTip("Font of the book, embedded in the EPUB")
-        font_menu = QMenu(self.font_button)
-        font_menu.addActions(self._font_menu_actions())
-        self.font_button.setMenu(font_menu)
-        tb.addWidget(self.font_button)
-        tb.addAction(self.check_action)
-        tb.addAction(self.preview_action)
-        tb.addSeparator()
-        self.export_button = QToolButton()
-        self.export_button.setDefaultAction(self.export_action)
-        self.export_button.setText("Export EPUB")
-        self.export_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.export_button.setObjectName("exportButton")
-        tb.addWidget(self.export_button)
-        self.toolbar = tb
-
     def _build_ui(self):
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.setObjectName("mainSplitter")
-        self.splitter.setHandleWidth(1)
-        self.splitter.setChildrenCollapsible(False)
-        self.setCentralWidget(self.splitter)
+        central = QWidget(objectName="central")
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.setCentralWidget(central)
 
-        # Sidebar
-        sidebar = QWidget(objectName="sidebar")
-        sidebar.setMinimumWidth(220)
-        sidebar.setMaximumWidth(360)
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(8, 8, 8, 8)
-        side.setSpacing(0)
-        self.header = BookHeader(self.show_details)
-        side.addWidget(self.header)
-        side.addSpacing(16)
-        section = QHBoxLayout()
-        section.setContentsMargins(8, 0, 10, 0)
-        self.chapters_label = QLabel("Chapters", objectName="sectionLabel")
-        self.chapters_label.setFont(theme.ui_font(delta=-1, weight=QFont.Weight.DemiBold))
-        self.total_label = QLabel(objectName="metaLabel")
-        self.total_label.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
-        section.addWidget(self.chapters_label)
-        section.addStretch()
-        section.addWidget(self.total_label)
-        side.addLayout(section)
-        side.addSpacing(6)
+        # Top bar: name and version, the four stages, and Export
+        top = QFrame(objectName="topBar")
+        top.setFixedHeight(56)
+        row = QHBoxLayout(top)
+        row.setContentsMargins(18, 0, 14, 0)
+        left = QWidget()
+        lrow = QHBoxLayout(left)
+        lrow.setContentsMargins(0, 0, 0, 0)
+        lrow.setSpacing(8)
+        wordmark = _label(APP_NAME, "wordmark")
+        wordmark.setFont(theme.ui_font(delta=1, weight=QFont.Weight.DemiBold))
+        lrow.addWidget(wordmark)
+        self.version_button = QToolButton(objectName="versionButton")
+        self.version_button.setText(update_check.display_version())
+        self.version_button.setToolTip("Check for updates")
+        self.version_button.setAccessibleName(f"Version {update_check.display_version()}")
+        self.version_button.setAccessibleDescription("Check GitHub for a newer release.")
+        self.version_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.version_button.clicked.connect(self.check_updates)
+        lrow.addWidget(self.version_button)
+        lrow.addStretch()
+        self.stages = Segmented(STAGES, "stageSwitch")
+        self.stages.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.stages.changed.connect(self.set_stage)
+        right = QWidget()
+        rrow = QHBoxLayout(right)
+        rrow.setContentsMargins(0, 0, 0, 0)
+        rrow.addStretch()
+        self.export_button = QPushButton("Export EPUB", objectName="primary")
+        self.export_button.setToolTip("Export the book as an EPUB file")
+        self.export_button.clicked.connect(self.export)
+        rrow.addWidget(self.export_button)
+        row.addWidget(left, 1)
+        row.addWidget(self.stages, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(right, 1)
+        outer.addWidget(top)
 
-        self.chapter_list = QListWidget(objectName="chapterList")
+        self.page = PageView()
+        self.page.setObjectName("page")
+        self.page.setAccessibleName("Reader preview")
+        self.reader = ReaderView(self.page)
+        self.reader.device_changed.connect(self.on_device_changed)
+        self.reader.text_size_changed.connect(self.on_text_size_changed)
+        self.desk = self.reader
+
+        self.stage_stack = QStackedWidget(objectName="stages")
+        self.write_page = self._build_write()
+        self.design_page = self._build_design()
+        self.check_page = self._build_check()
+        self.publish_page = self._build_publish()
+        for page in (self.write_page, self.design_page, self.check_page, self.publish_page):
+            self.stage_stack.addWidget(page)
+        outer.addWidget(self.stage_stack, 1)
+
+        self.statusBar().setSizeGripEnabled(False)
+        self.statusBar().hide()
+
+    # ---- Write --------------------------------------------------------------------------------
+
+    def _build_write(self) -> QWidget:
+        page = QWidget(objectName="writePage")
+        v = QVBoxLayout(page)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+
+        strip = QFrame(objectName="strip")
+        s = QHBoxLayout(strip)
+        s.setContentsMargins(18, 6, 18, 4)
+        s.setSpacing(12)
+        self.strip_cover = CoverView(32, 48, clickable=True)
+        self.strip_cover.setToolTip("Book details")
+        self.strip_cover.setAccessibleName("Book details")
+        self.strip_cover.clicked.connect(self.show_details)
+        s.addWidget(self.strip_cover, 0, Qt.AlignmentFlag.AlignVCenter)
+        rule = QFrame(objectName="vrule")
+        rule.setFixedSize(1, 56)
+        s.addWidget(rule, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.chapter_list = QListWidget(objectName="chapterStrip")
+        self.chapter_list.setFlow(QListWidget.Flow.LeftToRight)
+        self.chapter_list.setWrapping(False)
         self.chapter_list.setFrameShape(QFrame.Shape.NoFrame)
-        self.chapter_list.setItemDelegate(ChapterDelegate(self.chapter_list))
+        self.chapter_list.setFixedHeight(128)
+        self.chapter_list.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.chapter_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.chapter_list.setUniformItemSizes(True)
+        self.card_delegate = ChapterCardDelegate(self.chapter_list)
+        self.chapter_list.setItemDelegate(self.card_delegate)
         self.chapter_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.chapter_list.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.chapter_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -495,178 +529,70 @@ class MainWindow(QMainWindow):
             lambda *_: QTimer.singleShot(0, self.on_rows_moved)
         )
         self.chapter_list.setAccessibleName("Chapters")
+        self.chapter_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.chapter_list.setMouseTracking(True)
         self.chapter_list.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
-        side.addWidget(self.chapter_list, 1)
+        s.addWidget(self.chapter_list, 1)
 
-        self.version_button = QToolButton(objectName="versionButton")
-        self.version_button.setText(update_check.display_version())
-        self.version_button.setToolTip("Check for updates")
-        self.version_button.setAccessibleName(f"Version {update_check.display_version()}")
-        self.version_button.setAccessibleDescription("Check GitHub for a newer release.")
-        self.version_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.version_button.clicked.connect(self.check_updates)
-        foot = QHBoxLayout()
-        foot.setContentsMargins(4, 8, 4, 0)
-        name = QLabel(APP_NAME, objectName="metaLabel")
-        foot.addWidget(name)
-        foot.addWidget(self.version_button)
-        foot.addStretch()
-        side.addLayout(foot)
+        tiles = QVBoxLayout()
+        tiles.setSpacing(6)
+        tiles.setContentsMargins(0, 8, 0, 22)
+        self.add_tile = QToolButton(objectName="tile")
+        self.add_tile.setDefaultAction(self.add_action)
+        self.import_tile = QToolButton(objectName="tile")
+        self.import_tile.setDefaultAction(self.import_action)
+        for tile in (self.add_tile, self.import_tile):
+            tile.setFixedSize(44, 43)
+            tile.setIconSize(QSize(18, 18))
+            tile.setCursor(Qt.CursorShape.PointingHandCursor)
+            tiles.addWidget(tile)
+        s.addLayout(tiles)
+        s.addStretch()
 
-        # Centre: details, editor or the empty state
-        self.stack = QStackedWidget(objectName="centre")
-        self.details_page = self._build_details()
-        self.editor_page = self._build_editor()
+        info = QVBoxLayout()
+        info.setSpacing(3)
+        info.addStretch()
+        self.chapter_heading = _label("", "stripTitle")
+        self.chapter_heading.setFont(theme.ui_font(weight=QFont.Weight.Medium))
+        self.chapter_heading.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.chapter_meta = _label("", "meta")
+        self.chapter_meta.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
+        self.chapter_meta.setAlignment(Qt.AlignmentFlag.AlignRight)
+        info.addWidget(self.chapter_heading)
+        info.addWidget(self.chapter_meta)
+        info.addSpacing(22)
+        s.addLayout(info)
+        v.addWidget(strip)
+
+        self.write_body = QStackedWidget()
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, objectName="writeSplitter")
+        self.splitter.setHandleWidth(1)
+        self.splitter.setChildrenCollapsible(False)
+        holder = QWidget(objectName="editorHolder")
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(20, 18, 18, 18)
+        hv.addWidget(self._build_editor())
+        holder.setMinimumWidth(420)
+        self.write_slot = QWidget()
+        self.write_slot.setMinimumWidth(320)
+        self.write_slot_layout = QVBoxLayout(self.write_slot)
+        self.write_slot_layout.setContentsMargins(0, 0, 0, 0)
+        self.splitter.addWidget(holder)
+        self.splitter.addWidget(self.write_slot)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setSizes([820, 460])
+        self.editor_page = self.splitter
         self.empty_page = self._build_empty()
-        for page in (self.details_page, self.editor_page, self.empty_page):
-            self.stack.addWidget(page)
-
-        # Preview
-        self.desk = QWidget(objectName="desk")
-        self.desk.setMinimumWidth(300)
-        desk = QVBoxLayout(self.desk)
-        desk.setContentsMargins(24, 24, 24, 12)
-        desk.setSpacing(12)
-        page_row = QHBoxLayout()
-        page_row.addStretch()
-        self.page = PageView()
-        self.page.setObjectName("page")
-        self.page.setMaximumWidth(460)
-        self.page.setMinimumWidth(240)
-        self.page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.page.setAccessibleName("Page preview")
-        page_row.addWidget(self.page, 10)
-        page_row.addStretch()
-        desk.addLayout(page_row, 1)
-        self.page_caption = QLabel(objectName="metaLabel")
-        self.page_caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        desk.addWidget(self.page_caption)
-
-        self.splitter.addWidget(sidebar)
-        self.splitter.addWidget(self.stack)
-        self.splitter.addWidget(self.desk)
-        self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setStretchFactor(2, 0)
-        self.splitter.setSizes([250, 600, 430])
-
-        self.statusBar().setSizeGripEnabled(False)
-        self.statusBar().hide()
-
-    def _build_details(self) -> QWidget:
-        scroll = QScrollArea(objectName="detailsScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        page = QWidget(objectName="detailsPage")
-        outer = QHBoxLayout(page)
-        outer.setContentsMargins(32, 32, 32, 32)
-        outer.addStretch()
-        column = QVBoxLayout()
-        column.setSpacing(0)
-        holder = QWidget()
-        holder.setMaximumWidth(620)
-        holder.setLayout(column)
-        outer.addWidget(holder, 10)
-        outer.addStretch()
-
-        heading = QLabel("Book details")
-        heading.setFont(theme.ui_font(delta=8, weight=QFont.Weight.Medium))
-        column.addWidget(heading)
-        column.addSpacing(24)
-
-        # Cover on top with its controls beside it, the form below: fits any pane width.
-        top = QHBoxLayout()
-        top.setSpacing(20)
-        self.big_cover = CoverView(128, 192)
-        top.addWidget(self.big_cover, 0, Qt.AlignmentFlag.AlignTop)
-        cover_col = QVBoxLayout()
-        cover_col.setSpacing(8)
-        cover_title = QLabel("Cover")
-        cover_title.setFont(theme.ui_font(weight=QFont.Weight.DemiBold))
-        self.cover_info = QLabel(objectName="metaLabel")
-        self.cover_info.setWordWrap(True)
-        choose = QPushButton("Choose Cover…")
-        choose.clicked.connect(self.choose_cover)
-        self.remove_cover_button = QPushButton("Remove Cover")
-        self.remove_cover_button.clicked.connect(self.remove_cover)
-        cover_col.addWidget(cover_title)
-        cover_col.addWidget(self.cover_info)
-        cover_col.addSpacing(4)
-        for button in (choose, self.remove_cover_button):
-            cover_col.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-        cover_col.addStretch()
-        top.addLayout(cover_col, 1)
-        column.addLayout(top)
-        column.addSpacing(28)
-
-        form = QFormLayout()
-        form.setVerticalSpacing(12)
-        form.setHorizontalSpacing(12)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.title_edit = QLineEdit(placeholderText="The Harbour Keeper")
-        self.author_edit = QLineEdit(placeholderText="Mara Ellison")
-        self.author_edit.setToolTip("Separate several authors with a semicolon")
-        self.language_combo = QComboBox(editable=True)
-        for name, code in LANGUAGES:
-            self.language_combo.addItem(f"{name}, {code}")
-        self.language_combo.setToolTip("Pick a language or type a code such as en-GB")
-        self.publisher_edit = QLineEdit(placeholderText="Optional")
-        self.description_edit = QPlainTextEdit()
-        self.description_edit.setPlaceholderText(
-            "Optional. Readers and stores show this as the book's blurb."
-        )
-        self.description_edit.setFixedHeight(96)
-        self.description_edit.setTabChangesFocus(True)
-        self.style_combo = QComboBox()
-        for key, style in STYLES.items():
-            self.style_combo.addItem(style.name, key)
-            self.style_combo.setItemData(
-                self.style_combo.count() - 1, style.summary, Qt.ItemDataRole.ToolTipRole
-            )
-        form.addRow("Title", self.title_edit)
-        form.addRow("Author", self.author_edit)
-        hint = QLabel("Separate several authors with a semicolon", objectName="metaLabel")
-        hint.setWordWrap(True)
-        form.addRow("", hint)
-        form.addRow("Language", self.language_combo)
-        form.addRow("Publisher", self.publisher_edit)
-        form.addRow("Description", self.description_edit)
-        form.addRow("Reading style", self.style_combo)
-        self.font_combo = QComboBox()
-        for act_key, act in self.font_actions.items():
-            self.font_combo.addItem(act.text(), act_key)
-            self.font_combo.setItemData(
-                self.font_combo.count() - 1, act.toolTip(), Qt.ItemDataRole.ToolTipRole
-            )
-            if act_key == DEFAULT_FONT:
-                self.font_combo.insertSeparator(self.font_combo.count())
-        form.addRow("Font", self.font_combo)
-        self.font_combo.setToolTip(
-            "Pagatica puts the font in the book. Some readers let people choose their own."
-        )
-        for combo in (self.language_combo, self.style_combo, self.font_combo):
-            combo.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-            )
-            combo.setMinimumContentsLength(12)
-        column.addLayout(form)
-        column.addStretch()
-
-        self.title_edit.textEdited.connect(self.on_details_edited)
-        self.author_edit.textEdited.connect(self.on_details_edited)
-        self.publisher_edit.textEdited.connect(self.on_details_edited)
-        self.description_edit.textChanged.connect(self.on_details_edited)
-        self.language_combo.currentTextChanged.connect(self.on_details_edited)
-        self.style_combo.activated.connect(lambda i: self.set_style(self.style_combo.itemData(i)))
-        self.font_combo.activated.connect(lambda i: self.set_font(self.font_combo.itemData(i)))
-        scroll.setWidget(page)
-        return scroll
+        self.write_body.addWidget(self.splitter)
+        self.write_body.addWidget(self.empty_page)
+        v.addWidget(self.write_body, 1)
+        return page
 
     def _build_editor(self) -> QWidget:
-        page = QWidget(objectName="editorPage")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        card = QFrame(objectName="editorCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
         self.chapter_title = QLineEdit(objectName="chapterTitle")
         self.chapter_title.setFrame(False)
@@ -675,19 +601,22 @@ class MainWindow(QMainWindow):
         self.chapter_title.setAccessibleName("Chapter title")
         self.chapter_title.textEdited.connect(self.on_chapter_title_edited)
         self.chapter_title.returnPressed.connect(lambda: self.editor.setFocus())
+
+        self.format_bar = self._build_format_bar()
+        bar_row = QFrame(objectName="formatRow")
+        self.format_row = QHBoxLayout(bar_row)
+        self.format_row.setContentsMargins(20, 8, 20, 8)
+        self.format_row.addWidget(self.format_bar)
+        self.format_row.addStretch()
+        layout.addWidget(bar_row)
+
         self.title_row = QHBoxLayout()
-        self.title_row.setContentsMargins(28, 28, 28, 4)
+        self.title_row.setContentsMargins(28, 22, 28, 0)
         self.title_row.addWidget(self.chapter_title)
         layout.addLayout(self.title_row)
 
-        self.format_bar = self._build_format_bar()
-        self.format_row = QHBoxLayout()
-        self.format_row.setContentsMargins(24, 4, 24, 0)
-        self.format_row.addWidget(self.format_bar)
-        self.format_row.addStretch()
-        layout.addLayout(self.format_row)
-
         self.editor = ChapterEditor()
+        self.editor.setObjectName("editor")
         self.editor.setAccessibleName("Chapter text")
         self.highlighter = MarkdownHighlighter(self.editor.document())
         self.editor.column_changed.connect(self.on_column_changed)
@@ -697,19 +626,18 @@ class MainWindow(QMainWindow):
 
         footer = QFrame(objectName="editorFooter")
         row = QHBoxLayout(footer)
-        row.setContentsMargins(20, 6, 20, 6)
-        self.format_combo = QComboBox()
+        row.setContentsMargins(16, 6, 18, 8)
+        self.format_combo = QComboBox(objectName="quietCombo")
         self.format_combo.addItem("Markdown", MARKDOWN)
         self.format_combo.addItem("Plain text", TEXT)
         self.format_combo.setToolTip("How Pagatica reads this chapter's text")
         self.format_combo.activated.connect(self.on_format_changed)
-        self.words_label = QLabel(objectName="metaLabel")
-        self.words_label.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
+        self.saved_label = _label("", "meta")
         row.addWidget(self.format_combo)
         row.addStretch()
-        row.addWidget(self.words_label)
+        row.addWidget(self.saved_label)
         layout.addWidget(footer)
-        return page
+        return card
 
     def _build_format_bar(self) -> QToolBar:
         bar = QToolBar("Format", objectName="formatBar")
@@ -748,22 +676,21 @@ class MainWindow(QMainWindow):
         inner = QVBoxLayout()
         inner.setSpacing(8)
         headline = QLabel("Start your book")
-        headline.setFont(theme.ui_font(delta=8, weight=QFont.Weight.Medium))
+        headline.setFont(theme.ui_font(delta=10, weight=QFont.Weight.Medium))
         headline.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        body = QLabel(
+        body = _label(
             "Write a chapter here, or import Markdown and text files.\n"
-            "Each file becomes a chapter. You can also drop files on this window."
+            "Each file becomes a chapter. You can also drop files on this window.",
+            "secondary",
+            wrap=True,
         )
-        body.setObjectName("secondaryLabel")
         body.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        body.setWordWrap(True)
         inner.addWidget(headline)
         inner.addWidget(body)
         inner.addSpacing(16)
         buttons = QHBoxLayout()
         buttons.addStretch()
-        new = QPushButton("New Chapter")
-        new.setDefault(True)
+        new = QPushButton("New Chapter", objectName="primary")
         new.clicked.connect(self.add_chapter)
         imp = QPushButton("Import Files…")
         imp.clicked.connect(self.import_dialog)
@@ -775,44 +702,443 @@ class MainWindow(QMainWindow):
         layout.addStretch(3)
         return page
 
+    # ---- Design -------------------------------------------------------------------------------
+
+    def _section(self, layout: QVBoxLayout, title: str, caption: str = "") -> None:
+        head = QHBoxLayout()
+        t = _label(title, "sectionTitle")
+        t.setFont(theme.ui_font(delta=2, weight=QFont.Weight.Medium))
+        head.addWidget(t)
+        head.addStretch()
+        if caption:
+            head.addWidget(_label(caption, "meta"))
+        layout.addLayout(head)
+
+    def _build_design(self) -> QWidget:
+        page = QWidget(objectName="designPage")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        scroll = QScrollArea(objectName="plainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(objectName="designContent")
+        v = QVBoxLayout(content)
+        v.setContentsMargins(28, 24, 28, 28)
+        v.setSpacing(12)
+
+        self._section(v, "Reading style", "Paragraphs, spacing and type size")
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        self.style_cards: dict[str, StyleCard] = {}
+        self.style_card_group = QButtonGroup(self)
+        for i, (key, style) in enumerate(STYLES.items()):
+            card = StyleCard(style)
+            card.clicked.connect(lambda _c=False, k=key: self.set_style(k))
+            self.style_card_group.addButton(card)
+            self.style_cards[key] = card
+            grid.addWidget(card, i // 2, i % 2)
+        v.addLayout(grid)
+        v.addSpacing(12)
+
+        self._section(v, "Font", "Carried inside the book")
+        fonts = QGridLayout()
+        fonts.setSpacing(10)
+        self.font_cards: dict[str, FontCard] = {}
+        self.font_card_group = QButtonGroup(self)
+        for i, (key, name, summary) in enumerate(self.font_choices):
+            family = theme.book_font_family(key) if key else theme.serif_family()
+            card = FontCard(key, name, summary, family or theme.serif_family())
+            card.clicked.connect(lambda _c=False, k=key: self.set_font(k))
+            self.font_card_group.addButton(card)
+            self.font_cards[key] = card
+            fonts.addWidget(card, i // 4, i % 4)
+        v.addLayout(fonts)
+        v.addSpacing(12)
+
+        self._section(v, "The book by chapter length")
+        self.length_bar = LengthBar()
+        self.length_bar.chapter_clicked.connect(self.preview_chapter_from_bar)
+        v.addWidget(self.length_bar)
+        self.length_caption = _label("", "meta")
+        v.addWidget(self.length_caption)
+        v.addStretch()
+        scroll.setWidget(content)
+        row.addWidget(scroll, 1)
+
+        self.design_slot = QWidget(objectName="designSlot")
+        self.design_slot.setFixedWidth(420)
+        self.design_slot_layout = QVBoxLayout(self.design_slot)
+        self.design_slot_layout.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.design_slot)
+        return page
+
+    # ---- Check --------------------------------------------------------------------------------
+
+    def _build_check(self) -> QWidget:
+        page = QWidget(objectName="checkPage")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        side = QFrame(objectName="sidePanel")
+        side.setFixedWidth(280)
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(20, 24, 20, 20)
+        sv.setSpacing(12)
+        summary = QFrame(objectName="card")
+        cv = QVBoxLayout(summary)
+        cv.setContentsMargins(16, 16, 16, 16)
+        cv.setSpacing(4)
+        self.check_headline = _label("Not checked yet", wrap=True)
+        self.check_headline.setFont(theme.ui_font(delta=4, weight=QFont.Weight.Medium))
+        self.check_counts = _label("", "meta", wrap=True)
+        cv.addWidget(self.check_headline)
+        cv.addWidget(self.check_counts)
+        cv.addSpacing(10)
+        bars = QHBoxLayout()
+        bars.setSpacing(6)
+        self.check_bars: dict[str, QFrame] = {}
+        for key, label in (("chapters", "Chapters"), ("file", "File"), ("cover", "Cover")):
+            col = QVBoxLayout()
+            col.setSpacing(4)
+            bar = QFrame(objectName="statusBar")
+            bar.setFixedHeight(6)
+            self.check_bars[key] = bar
+            col.addWidget(bar)
+            col.addWidget(_label(label, "meta"))
+            bars.addLayout(col)
+        cv.addLayout(bars)
+        sv.addWidget(summary)
+        self.check_again = QPushButton("Check Again")
+        self.check_again.clicked.connect(self.check_now)
+        sv.addWidget(self.check_again)
+        self.check_time = _label("", "meta", wrap=True)
+        sv.addWidget(self.check_time)
+        sv.addWidget(
+            _label(
+                "Pagatica checks the common problems. It is not a full EPUBCheck, and a store "
+                "may run stricter checks.",
+                "meta",
+                wrap=True,
+            )
+        )
+        sv.addStretch()
+        row.addWidget(side)
+
+        scroll = QScrollArea(objectName="plainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(objectName="checkContent")
+        self.check_list = QVBoxLayout(content)
+        self.check_list.setContentsMargins(28, 24, 28, 28)
+        self.check_list.setSpacing(6)
+        scroll.setWidget(content)
+        row.addWidget(scroll, 1)
+        return page
+
+    # ---- Publish ------------------------------------------------------------------------------
+
+    def _build_publish(self) -> QWidget:
+        page = QWidget(objectName="publishPage")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        desk = QFrame(objectName="coverDesk")
+        desk.setFixedWidth(300)
+        dv = QVBoxLayout(desk)
+        dv.setContentsMargins(24, 36, 24, 24)
+        dv.setSpacing(10)
+        self.big_cover = CoverView(160, 240, pages=True)
+        dv.addWidget(self.big_cover, 0, Qt.AlignmentFlag.AlignHCenter)
+        dv.addSpacing(12)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        choose = QPushButton("Choose Cover…")
+        choose.clicked.connect(self.choose_cover)
+        self.remove_cover_button = QPushButton("Remove")
+        self.remove_cover_button.clicked.connect(self.remove_cover)
+        buttons.addWidget(choose)
+        buttons.addWidget(self.remove_cover_button)
+        buttons.addStretch()
+        dv.addLayout(buttons)
+        self.cover_info = _label("", "meta", wrap=True)
+        self.cover_info.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        dv.addWidget(self.cover_info)
+        dv.addStretch()
+        row.addWidget(desk)
+
+        scroll = QScrollArea(objectName="plainScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(objectName="publishContent")
+        form = QVBoxLayout(content)
+        form.setContentsMargins(32, 28, 32, 28)
+        form.setSpacing(4)
+        heading = QLabel("Book details")
+        heading.setFont(theme.ui_font(delta=8, weight=QFont.Weight.Medium))
+        form.addWidget(heading)
+        form.addWidget(_label("What readers and stores show about the book", "meta"))
+        form.addSpacing(18)
+
+        self.title_edit = QLineEdit(placeholderText="The Harbour Keeper")
+        self.author_edit = QLineEdit(placeholderText="Mara Ellison")
+        self.author_edit.setToolTip("Separate several authors with a semicolon")
+        self.language_combo = QComboBox(editable=True)
+        for name, code in LANGUAGES:
+            self.language_combo.addItem(f"{name}, {code}")
+        self.language_combo.setToolTip("Pick a language or type a code such as en-GB")
+        self.language_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.language_combo.setMinimumContentsLength(12)
+        self.publisher_edit = QLineEdit(placeholderText="Optional")
+        self.description_edit = QPlainTextEdit(objectName="field")
+        self.description_edit.setPlaceholderText(
+            "Optional. Readers and stores show this as the book's blurb."
+        )
+        self.description_edit.setFixedHeight(120)
+        self.description_edit.setTabChangesFocus(True)
+
+        def field(label: str, widget: QWidget, hint: str = "") -> QVBoxLayout:
+            box = QVBoxLayout()
+            box.setSpacing(5)
+            name = _label(label, "fieldLabel")
+            name.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            box.addWidget(name)
+            box.addWidget(widget)
+            if hint:
+                box.addWidget(_label(hint, "meta", wrap=True))
+            box.addSpacing(12)
+            return box
+
+        form.addLayout(field("Title", self.title_edit))
+        form.addLayout(
+            field("Authors", self.author_edit, "Separate several authors with a semicolon")
+        )
+        pair = QHBoxLayout()
+        pair.setSpacing(14)
+        pair.addLayout(field("Language", self.language_combo), 1)
+        pair.addLayout(field("Publisher", self.publisher_edit), 1)
+        form.addLayout(pair)
+        form.addLayout(field("Description", self.description_edit))
+        form.addStretch()
+        holder = QHBoxLayout()
+        wrap = QWidget()
+        wrap.setLayout(form)
+        wrap.setMaximumWidth(640)
+        holder.addWidget(wrap, 1)
+        holder.addStretch(0)
+        content.setLayout(holder)
+        scroll.setWidget(content)
+        row.addWidget(scroll, 1)
+
+        side = QFrame(objectName="sidePanel")
+        side.setFixedWidth(300)
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(20, 28, 20, 20)
+        sv.setSpacing(12)
+        card = QFrame(objectName="card")
+        cv = QVBoxLayout(card)
+        cv.setContentsMargins(16, 16, 16, 16)
+        cv.setSpacing(4)
+        self.export_name = _label("", wrap=True)
+        self.export_name.setFont(theme.ui_font(weight=QFont.Weight.Medium))
+        cv.addWidget(self.export_name)
+        reflow = _label("EPUB 3 · reflowable", "meta")
+        reflow.setToolTip("Reading apps set the pages to fit the screen and the reader's settings.")
+        cv.addWidget(reflow)
+        cv.addSpacing(10)
+        self.summary_lines = []
+        for _ in range(5):
+            line = _label("", "summary")
+            line.setTextFormat(Qt.TextFormat.RichText)
+            self.summary_lines.append(line)
+            cv.addWidget(line)
+        sv.addWidget(card)
+        self.publish_button = QPushButton("Export EPUB…", objectName="primary")
+        self.publish_button.setMinimumHeight(40)
+        self.publish_button.clicked.connect(self.export)
+        sv.addWidget(self.publish_button)
+        self.export_note = _label(
+            "Opens in Apple Books, Kobo, Google Play Books and most other readers.",
+            "meta",
+            wrap=True,
+        )
+        sv.addWidget(self.export_note)
+        sv.addStretch()
+        backup = _label(
+            "Keep a copy of the project and the EPUB on another drive or in a cloud folder.",
+            "backupNote",
+            wrap=True,
+        )
+        sv.addWidget(backup)
+        row.addWidget(side)
+
+        self.title_edit.textEdited.connect(self.on_details_edited)
+        self.author_edit.textEdited.connect(self.on_details_edited)
+        self.publisher_edit.textEdited.connect(self.on_details_edited)
+        self.description_edit.textChanged.connect(self.on_details_edited)
+        self.language_combo.currentTextChanged.connect(self.on_details_edited)
+        return page
+
+    # ---- Stages -------------------------------------------------------------------------------
+
+    def set_stage(self, key: str):
+        if key not in dict(STAGES):
+            return
+        self.stage = key
+        self.settings.stage = key
+        self.stages.set_current(key)
+        self.stage_actions[key].setChecked(True)
+        pages = {
+            "write": self.write_page,
+            "design": self.design_page,
+            "check": self.check_page,
+            "publish": self.publish_page,
+        }
+        self.stage_stack.setCurrentWidget(pages[key])
+        self.export_button.setVisible(key != "publish")
+        if key == "write":
+            self.write_slot_layout.addWidget(self.reader)
+            self.reader.setVisible(self.preview_action.isChecked())
+            self.write_slot.setVisible(self.preview_action.isChecked())
+        elif key == "design":
+            self.design_slot_layout.addWidget(self.reader)
+            self.reader.setVisible(True)
+            self.refresh_design()
+        elif key == "check":
+            if not self._check_fresh():
+                self.run_check()
+        elif key == "publish":
+            self.refresh_publish()
+        self.refresh_format_actions()
+        self.refresh_preview()
+        if key == "write" and self.current_id:
+            self.editor.setFocus()
+
+    def _check_fresh(self) -> bool:
+        return self._check is not None and self._check[2] == self._rev
+
     def apply_theme(self):
-        """Colours come from the system palette, so light and dark mode both work."""
-        paper, ink = theme.paper_colors()
-        secondary = theme.css(theme.secondary_text())
-        line = theme.css(theme.hairline())
-        fill = theme.hairline()
-        fill.setAlphaF(0.07)
-        hover = theme.css(fill)
-        fill.setAlphaF(0.11)
-        selected = theme.css(fill)
+        """Our own light and dark colours, chosen by the system setting."""
+        theme.install(QApplication.instance())
+        c = theme.colors()
+        ink_soft = theme.css(theme.mix(c.hair, c.ink, 0.28))
+        button_hover = theme.css(theme.mix(c.button, c.bg, 0.15))
+        scroll = theme.css(theme.qc(c.ink, 0.18))
+        scroll_hover = theme.css(theme.qc(c.ink, 0.32))
+        tool_hover = theme.css(theme.qc(c.ink, 0.06))
+        tool_down = theme.css(theme.qc(c.ink, 0.11))
+        warn_edge = theme.css(theme.mix(c.warn_bg, c.warn, 0.45))
+        error_edge = theme.css(theme.mix(c.error_bg, c.error, 0.45))
         self.setStyleSheet(f"""
-            #desk {{ background: {theme.css(theme.desk_color())}; }}
-            #page {{ background: {paper.name()}; color: {ink.name()};
-                     border: 1px solid {line}; border-radius: 4px; }}
-            #mainSplitter::handle {{ background: {line}; }}
-            #editorPage, #detailsPage, #emptyPage, #chapterTitle, #detailsScroll {{
-                background: palette(base); }}
+            QMainWindow, #central, #stages, #writePage, #designPage, #checkPage, #publishPage,
+            #designContent, #checkContent, #publishContent, #editorHolder, #emptyPage {{
+                background: {c.bg}; color: {c.ink}; }}
+            QLabel {{ color: {c.ink}; background: transparent; }}
+            #meta, #secondary, #fieldLabel {{ color: {c.muted}; }}
+            #fieldLabel {{ font-weight: 500; }}
+            #summary {{ color: {c.ink2}; }}
+            #topBar {{ background: {c.bar}; border-bottom: 1px solid {c.hair}; }}
+            #stageSwitch, #pill {{ background: {c.seg}; border-radius: 10px; }}
+            #stageSwitch QPushButton, #pill QPushButton {{
+                border: none; border-radius: 7px; padding: 6px 18px; color: {c.muted};
+                background: transparent; font-weight: 500; }}
+            #pill QPushButton {{ padding: 4px 12px; font-weight: 400; }}
+            #stageSwitch QPushButton:hover, #pill QPushButton:hover {{ color: {c.ink}; }}
+            #stageSwitch QPushButton:checked, #pill QPushButton:checked {{
+                background: {c.seg_on}; color: {c.ink}; }}
+            #stageSwitch QPushButton:focus, #pill QPushButton:focus {{
+                outline: none; }}
+            QPushButton {{ background: {c.card}; color: {c.ink}; border: 1px solid {c.hair};
+                border-radius: 8px; padding: 6px 14px; }}
+            QPushButton:hover {{ border-color: {ink_soft}; }}
+            QPushButton:focus {{ border-color: {c.accent}; outline: none; }}
+            QPushButton:disabled {{ color: {c.muted}; }}
+            QPushButton#primary {{ background: {c.button}; color: {c.button_text}; border: none;
+                padding: 7px 18px; font-weight: 500; }}
+            QPushButton#primary:hover {{ background: {button_hover}; }}
+            QPushButton#primary:focus {{ border: 2px solid {c.accent}; }}
+            QLineEdit, QPlainTextEdit#field, QComboBox {{
+                background: {c.card}; color: {c.ink}; border: 1px solid {c.hair};
+                border-radius: 8px; padding: 6px 10px; }}
+            QLineEdit:focus, QPlainTextEdit#field:focus, QComboBox:focus {{
+                border-color: {c.accent}; }}
+            QComboBox::drop-down {{ border: none; width: 22px; }}
+            QComboBox QAbstractItemView {{ background: {c.card}; color: {c.ink};
+                border: 1px solid {c.hair}; selection-background-color: {c.seg}; }}
+            #quietCombo {{ border: none; background: transparent; color: {c.muted};
+                padding: 2px 6px; }}
+            #quietCombo:hover {{ color: {c.ink}; }}
+            #strip {{ background: {c.strip}; border-bottom: 1px solid {c.hair}; }}
+            #vrule {{ background: {c.hair}; }}
+            #chapterStrip {{ background: transparent; border: none; }}
+            #tile {{ border: 1px dashed {c.line}; border-radius: 6px; background: transparent; }}
+            #tile:hover {{ border-color: {c.muted}; background: {tool_hover}; }}
+            #editorCard {{ background: {c.card}; border: 1px solid {c.hair}; border-radius: 12px; }}
+            #formatRow {{ background: transparent; border-bottom: 1px solid {c.hair}; }}
+            #chapterTitle, #editor {{ background: {c.card}; color: {c.ink}; border: none;
+                padding: 0; }}
+            #editorFooter {{ background: transparent; border-top: 1px solid {c.hair}; }}
             #formatBar {{ background: transparent; border: none; spacing: 2px; }}
-            #formatBar QToolButton {{ border: 1px solid transparent; border-radius: 5px;
-                                      padding: 3px; }}
-            #formatBar QToolButton:hover {{ background: {hover}; }}
-            #formatBar QToolButton:pressed {{ background: {selected}; }}
-            #formatBar QToolButton:disabled {{ background: transparent; }}
-            #headingButton {{ padding: 3px 6px; }}
+            #formatBar QToolButton {{ border: 1px solid transparent; border-radius: 6px;
+                padding: 4px; color: {c.ink}; }}
+            #formatBar QToolButton:hover {{ background: {tool_hover}; }}
+            #formatBar QToolButton:pressed {{ background: {tool_down}; }}
+            #formatBar QToolButton:disabled {{ background: transparent; color: {c.muted}; }}
+            #formatBar::separator {{ background: {c.hair}; width: 1px; margin: 4px 6px; }}
+            #headingButton {{ padding: 4px 8px; background: {c.seg}; }}
             #headingButton::menu-indicator {{ image: none; width: 0; }}
-            #editorFooter {{ background: palette(base); border-top: 1px solid {line}; }}
-            #chapterList {{ background: transparent; }}
-            #metaLabel, #secondaryLabel {{ color: {secondary}; }}
-            #sectionLabel {{ color: {secondary}; }}
-            #bookHeader {{ border-radius: 8px; }}
-            #bookHeader:hover {{ background: {hover}; }}
-            #bookHeader[selected="true"] {{ background: {selected}; }}
-            #bookHeader:focus {{ border: 1px solid palette(highlight); }}
+            #desk {{ background: qradialgradient(cx:0.5, cy:0.42, radius:0.85, fx:0.5, fy:0.4,
+                stop:0 {c.desk_top}, stop:1 {c.desk_bottom}); }}
+            #coverDesk {{ background: qradialgradient(cx:0.5, cy:0.3, radius:0.9, fx:0.5, fy:0.25,
+                stop:0 {c.desk_top}, stop:1 {c.desk_bottom}); border-right: 1px solid {c.hair}; }}
+            #page {{ background: {c.paper}; color: {c.paper_ink}; border: none; }}
+            #writeSplitter::handle {{ background: {c.hair}; }}
+            #designSlot {{ border-left: 1px solid {c.hair}; }}
+            #sidePanel {{ background: {c.bar}; border-left: 1px solid {c.hair};
+                border-right: 1px solid {c.hair}; }}
+            #card {{ background: {c.card}; border: 1px solid {c.hair}; border-radius: 12px; }}
+            #issue {{ background: {c.warn_bg}; border: 1px solid {warn_edge};
+                border-radius: 10px; }}
+            #issueError {{ background: {c.error_bg}; border: 1px solid {error_edge};
+                border-radius: 10px; }}
+            #okRow {{ border-top: 1px solid {c.hair}; }}
+            #okMark {{ color: {c.ok}; font-weight: 600; }}
+            #backupNote {{ color: {c.ink2}; background: {c.card}; border-left: 2px solid {c.accent};
+                padding: 10px 12px; }}
+            QScrollArea#plainScroll {{ background: transparent; border: none; }}
+            QSlider::groove:horizontal {{ height: 3px; background: {c.line}; border-radius: 1px; }}
+            QSlider::sub-page:horizontal {{ background: {c.accent}; border-radius: 1px; }}
+            QSlider::handle:horizontal {{ background: {c.card}; border: 1px solid {ink_soft};
+                width: 14px; height: 14px; margin: -6px 0; border-radius: 7px; }}
+            QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+            QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+            QScrollBar::handle {{ background: {scroll}; border-radius: 3px; }}
+            QScrollBar::handle:hover {{ background: {scroll_hover}; }}
+            QScrollBar::handle:vertical {{ min-height: 32px; }}
+            QScrollBar::handle:horizontal {{ min-width: 32px; }}
+            QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+            QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+            QToolTip {{ background: {c.card}; color: {c.ink}; border: 1px solid {c.hair};
+                padding: 4px 6px; }}
+            QMenu {{ background: {c.card}; color: {c.ink}; border: 1px solid {c.hair};
+                padding: 4px; }}
+            QMenu::item {{ padding: 5px 22px 5px 22px; border-radius: 5px; }}
+            QMenu::item:selected {{ background: {c.seg}; }}
+            QMenu::item:disabled {{ color: {c.muted}; }}
+            QMenu::separator {{ height: 1px; background: {c.hair}; margin: 4px 6px; }}
             #versionButton {{ border: 1px solid transparent; border-radius: 5px;
-                              padding: 1px 5px; color: {secondary}; background: transparent; }}
-            #versionButton:hover {{ background: {hover}; }}
-            #versionButton:focus {{ border-color: palette(highlight); }}
-            #versionButton[newer="true"] {{ color: palette(highlight); }}
+                padding: 1px 5px; color: {c.muted}; background: transparent; }}
+            #versionButton:hover {{ background: {tool_hover}; }}
+            #versionButton:focus {{ border-color: {c.accent}; }}
+            #versionButton[newer="true"] {{ color: {c.accent_ink}; }}
+            QStatusBar {{ background: {c.bar}; color: {c.ink}; border-top: 1px solid {c.hair}; }}
         """)
         for action in (
             *[act for act in self.format_actions if act.data()],
@@ -822,19 +1148,35 @@ class MainWindow(QMainWindow):
             self.preview_action,
             self.export_action,
         ):
-            action.setIcon(theme.icon(action.data()))
-        self.style_button.setIcon(theme.icon("type"))
-        self.font_button.setIcon(theme.icon("baseline"))
-        self.heading_button.setIcon(theme.icon("heading", size=16))
+            action.setIcon(theme.icon(action.data(), c.ink2))
+        self.heading_button.setIcon(theme.icon("heading", c.ink2, size=16))
         self.highlighter.rehighlight()
-        self.header.cover.update()
-        self.big_cover.update()
+        for w in (self.strip_cover, self.big_cover, self.reader.frame):
+            w.update()
+        self.chapter_list.viewport().update()
+        for card in (*self.style_cards.values(), *self.font_cards.values()):
+            card.update()
+        self.length_bar.update()
+        if self._check is not None:
+            self.show_check_result()
         self.refresh_preview()
 
     # ---- Book state -------------------------------------------------------------------------
 
     def set_dirty(self, dirty: bool = True):
+        if dirty:
+            self._rev += 1
         self.setWindowModified(dirty)
+        self.refresh_saved()
+
+    def refresh_saved(self):
+        if not hasattr(self, "saved_label"):
+            return
+        if self.isWindowModified():
+            text = "Not saved yet" if self.project_path is None else "Edited"
+        else:
+            text = "Saved" if self.project_path else ""
+        self.saved_label.setText(text)
 
     def update_title(self):
         self.setWindowTitle(f"{self.book.display_title()}[*]")
@@ -870,15 +1212,18 @@ class MainWindow(QMainWindow):
             item = QListWidgetItem(ch.title or "Untitled chapter")
             item.setData(CHAPTER_ID, ch.id)
             item.setData(CHAPTER_WORDS, ch.word_count())
+            item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+            item.setToolTip(f"{ch.title or 'Untitled chapter'} · {ch.word_count():,} words")
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             lst.addItem(item)
         lst.blockSignals(False)
+        lst.setMaximumWidth(max(1, lst.count()) * (ChapterCardDelegate.CARD.width() + 12) + 6)
         if select_id and self.chapter(select_id):
             self.select_chapter(select_id)
         elif self.book.chapters:
             self.select_chapter(self.book.chapters[0].id)
         else:
-            self.show_details() if self.book.title else self.show_empty()
+            self.show_empty()
         self.refresh_counts()
         self.set_dirty()
 
@@ -904,27 +1249,19 @@ class MainWindow(QMainWindow):
         self.highlighter.rehighlight()
         self._loading = False
         self.refresh_format_actions()
-        self.stack.setCurrentWidget(self.editor_page)
-        self.header.set_selected(False)
+        self.write_body.setCurrentWidget(self.editor_page)
         self.refresh_counts()
         self.refresh_preview()
         self.update_actions()
 
     def show_details(self):
-        self.current_id = None
-        self.chapter_list.blockSignals(True)
-        self.chapter_list.clearSelection()
-        self.chapter_list.setCurrentRow(-1)
-        self.chapter_list.blockSignals(False)
-        self.stack.setCurrentWidget(self.details_page)
-        self.header.set_selected(True)
-        self.refresh_preview()
-        self.update_actions()
+        self.set_stage("publish")
+        self.title_edit.setFocus()
 
     def show_empty(self):
         self.current_id = None
-        self.stack.setCurrentWidget(self.empty_page)
-        self.header.set_selected(False)
+        self.write_body.setCurrentWidget(self.empty_page)
+        self.refresh_counts()
         self.refresh_preview()
         self.update_actions()
 
@@ -957,6 +1294,7 @@ class MainWindow(QMainWindow):
         if item:
             item.setText(text or "Untitled chapter")
         self.set_dirty()
+        self.words_timer.start()
         self.preview_timer.start()
 
     def on_text_changed(self):
@@ -987,13 +1325,12 @@ class MainWindow(QMainWindow):
     # ---- Formatting -------------------------------------------------------------------------
 
     def on_column_changed(self, side: int):
-        self.title_row.setContentsMargins(side, 28, side, 4)
-        self.format_row.setContentsMargins(side - 4, 4, side, 0)
+        self.title_row.setContentsMargins(side + 4, 22, side, 0)
 
     def refresh_format_actions(self):
         """Formatting writes Markdown, so it is only on for a Markdown chapter that is open."""
         ch = self.chapter(self.current_id)
-        on = bool(ch) and ch.format == MARKDOWN
+        on = bool(ch) and ch.format == MARKDOWN and self.stage == "write"
         for act in self.format_actions:
             act.setEnabled(on)
         self.heading_button.setEnabled(on)
@@ -1068,22 +1405,47 @@ class MainWindow(QMainWindow):
         self.preview_timer.start()
 
     def refresh_counts(self):
+        chapters = self.book.chapters
+        total = self.book.word_count()
+        idx = self.current_index()
         ch = self.chapter(self.current_id)
         if ch:
             words = count_words(ch.text)
-            self.words_label.setText(f"{words:,} word{'s' if words != 1 else ''}")
             item = self.chapter_list.currentItem()
             if item:
                 item.setData(CHAPTER_WORDS, words)
-        n = len(self.book.chapters)
-        self.total_label.setText(f"{self.book.word_count():,} words" if n else "")
-        self.header.meta.setText(f"{n} chapter{'s' if n != 1 else ''}")
+                item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+                item.setToolTip(f"{ch.title or 'Untitled chapter'} · {words:,} words")
+            before = sum(c.word_count() for c in chapters[:idx])
+            start = round(100 * before / total) if total else 0
+            self.chapter_heading.setText(
+                f"Chapter {idx + 1} of {len(chapters)} · {ch.title or 'Untitled chapter'}"
+            )
+            self.chapter_meta.setText(
+                f"{words:,} word{'s' if words != 1 else ''} · {reading_time(words)}"
+                f" · starts at {start}%"
+            )
+        else:
+            n = len(chapters)
+            self.chapter_heading.setText(self.book.display_title())
+            self.chapter_meta.setText(
+                f"{n} chapter{'s' if n != 1 else ''} · {total:,} words" if n else "No chapters yet"
+            )
+        self.length_bar.set_chapters(
+            [(c.id, c.title, c.word_count()) for c in chapters], self.current_id
+        )
+        self.length_caption.setText(
+            f"{len(chapters)} chapters · {total:,} words · {reading_time(total)} to read."
+            " Select a chapter to show it on the reader."
+            if chapters
+            else "Chapters appear here as you add them."
+        )
+        if self.stage == "publish":
+            self.refresh_publish()
 
     def refresh_cover(self):
         b = self.book
-        self.header.title.setText(b.display_title())
-        self.header.author.setText(b.author.strip() or "No author yet")
-        self.header.cover.set_book(b.title, b.author, b.cover)
+        self.strip_cover.set_book(b.title, b.author, b.cover)
         self.big_cover.set_book(b.title, b.author, b.cover)
         self.remove_cover_button.setEnabled(b.cover is not None)
         if b.cover is None:
@@ -1094,19 +1456,75 @@ class MainWindow(QMainWindow):
             size = image_size(b.cover)
             dims = f"{size[0]} × {size[1]} px" if size else "size unknown"
             self.cover_info.setText(f"{b.cover.name}, {dims}")
+        if self.current_id is None:
+            self.refresh_counts()
+        if self.stage == "publish":
+            self.refresh_publish()
+
+    def preview_family(self) -> str:
+        style = get_style(self.book.style)
+        return theme.book_font_family(self.book.font) or (
+            theme.serif_family() if style.family == "serif" else theme.sans_family()
+        )
 
     def refresh_style_ui(self):
         style = get_style(self.book.style)
-        self.style_button.setText(style.name)
-        self.style_combo.setCurrentIndex(list(STYLES).index(style.key))
         self.style_actions[style.key].setChecked(True)
         font = get_font(self.book.font)
         key = font.key if font else DEFAULT_FONT
         self.font_actions[key].setChecked(True)
-        self.font_button.setText(font.name if font else DEFAULT_NAME)
-        self.font_combo.setCurrentIndex(self.font_combo.findData(key))
-        detail = font.name if font else style.summary
-        self.page_caption.setText(f"{style.name} · {detail}")
+        family = theme.book_font_family(self.book.font) if font else None
+        for k, card in self.style_cards.items():
+            card.family = family or theme.serif_family()
+            card.setChecked(k == style.key)
+            card.update()
+        for k, card in self.font_cards.items():
+            card.setChecked(k == key)
+        self.card_delegate.family = self.preview_family()
+        self.chapter_list.viewport().update()
+        self.reader.caption.setText(f"{style.name} · {font.name if font else DEFAULT_NAME}")
+
+    def refresh_design(self):
+        self.refresh_style_ui()
+        self.refresh_counts()
+
+    def refresh_publish(self):
+        b = self.book
+        self.export_name.setText(f"{safe_filename(b.display_title())}.epub")
+        n = len(b.chapters)
+        pictures = count_pictures(b)
+        font = get_font(b.font)
+        style = get_style(b.style)
+        c = theme.colors()
+        if not n:
+            status = f"<span style='color:{c.muted}'>Add a chapter to export.</span>"
+        elif not self._check_fresh():
+            status = f"<span style='color:{c.muted}'>Not checked since the last change</span>"
+        else:
+            issues = self._check[0]
+            errors = sum(i.level == ERROR for i in issues)
+            warnings = len(issues) - errors
+            if errors:
+                status = (
+                    f"<span style='color:{c.error}'>✕</span> {errors} problem"
+                    f"{'s' if errors != 1 else ''} to fix"
+                )
+            else:
+                extra = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
+                status = f"<span style='color:{c.ok}'>✓</span> Checked{extra}"
+        lines = [
+            f"{n} chapter{'s' if n != 1 else ''} · {b.word_count():,} words",
+            f"{pictures} picture{'s' if pictures != 1 else ''} · "
+            + ("cover" if b.cover else "no cover"),
+            f"{style.name} · " + (f"{font.name}, carried inside" if font else DEFAULT_NAME),
+            status,
+        ]
+        if self._last_export:
+            lines.append(f"<span style='color:{c.muted}'>{_html(self._last_export)}</span>")
+        for label, text in zip(self.summary_lines, lines + [""] * 5, strict=False):
+            label.setText(text)
+            label.setVisible(bool(text))
+        self.publish_button.setEnabled(n > 0)
 
     def _font_menu_actions(self) -> list[QAction]:
         """Reader's default, a separator, then the bundled fonts."""
@@ -1133,21 +1551,29 @@ class MainWindow(QMainWindow):
         self.set_dirty()
         self.refresh_preview()
 
+    def preview_chapter(self) -> Chapter | None:
+        return self.chapter(self.current_id) or (
+            self.book.chapters[0] if self.book.chapters else None
+        )
+
+    def preview_chapter_from_bar(self, chapter_id: str):
+        self.select_chapter(chapter_id)
+        self.refresh_counts()
+
     def refresh_preview(self):
-        if not hasattr(self, "page") or self.desk.isHidden():
+        if not hasattr(self, "reader") or self.reader.isHidden():
             return
         style = get_style(self.book.style)
         book_family = theme.book_font_family(self.book.font)
-        family = book_family or (
-            theme.serif_family() if style.family == "serif" else theme.sans_family()
-        )
+        family = self.preview_family()
         spacing = theme.line_spacing(book_family) if book_family else 1.2
         _paper, ink = theme.paper_colors()
+        size = 15.0 * self.settings.preview_text_size / 100
         doc = self.page.document()
         doc.setDefaultStyleSheet(
-            preview_css(style.key, family, 15.0, spacing) + f"body {{ color: {ink.name()}; }}"
+            preview_css(style.key, family, size, spacing) + f"body {{ color: {ink.name()}; }}"
         )
-        ch = self.chapter(self.current_id)
+        ch = self.preview_chapter()
         if ch:
             body = chapter_body(ch, preview=True).html
             # Qt draws <hr> as a full-width rule; a book marks a scene break with a centred ⁂.
@@ -1159,6 +1585,14 @@ class MainWindow(QMainWindow):
         scroll = self.page.verticalScrollBar().value()
         self.page.setHtml(f"<html><body>{body}</body></html>")
         self.page.verticalScrollBar().setValue(scroll)
+
+    def on_device_changed(self, key: str):
+        self.settings.preview_device = key
+        self.refresh_preview()
+
+    def on_text_size_changed(self, percent: int):
+        self.settings.preview_text_size = percent
+        self.preview_timer.start()
 
     # ---- Chapters ---------------------------------------------------------------------------
 
@@ -1431,34 +1865,210 @@ class MainWindow(QMainWindow):
             self._dlg.deleteLater()
             self._dlg = None
 
-    def check(self):
-        log.info("Check Book started (%d chapters)", len(self.book.chapters))
-        worker = CheckWorker(self.book)
-        worker.finished.connect(self.on_check_finished)
-        worker.failed.connect(self.on_task_failed)
-        self._run(worker, self._progress("Check Book", "Checking the book…", False))
+    def check_now(self):
+        """Check Book: open the Check stage and check the book again."""
+        self._check = None
+        if self.stage == "check":
+            self.run_check()
+        else:
+            self.set_stage("check")
 
-    def on_check_finished(self, result):
-        self._close_progress()
+    def run_check(self):
+        if self._checking:
+            return
+        self._checking = True
+        log.info("Check Book started (%d chapters)", len(self.book.chapters))
+        self.check_headline.setText("Checking…")
+        self.check_counts.setText("Building the book to check the EPUB file too.")
+        self.check_again.setEnabled(False)
+        worker = CheckWorker(self.book)
+        worker.progress.connect(
+            lambda done, total, what: self.check_counts.setText(f"{what} ({done + 1} of {total})")
+        )
+        worker.finished.connect(lambda result, rev=self._rev: self.on_check_finished(result, rev))
+        worker.failed.connect(self.on_check_failed)
+        self._check_worker = worker
+        self._threads.append(start(worker, self))
+
+    def on_check_failed(self, message: str):
+        self._checking = False
+        self.check_again.setEnabled(True)
+        self.check_headline.setText("The check didn't finish")
+        self.check_counts.setText(message)
+        log.warning("Check Book failed: %s", message)
+
+    def on_check_finished(self, result, rev: int | None = None):
+        self._checking = False
+        self.check_again.setEnabled(True)
         issues, built = result
         log.info(
             "Check Book finished: %d problems, %d warnings",
             sum(i.level == ERROR for i in issues),
             sum(i.level != ERROR for i in issues),
         )
-        dlg = CheckReportDialog(issues, self, checked_file=built)
-        dlg.go_to_chapter.connect(self.go_to_chapter)
-        dlg.export_requested.connect(lambda: QTimer.singleShot(0, self.export))
-        dlg.open()
+        self._check = (issues, built, self._rev if rev is None else rev, QTime.currentTime())
+        self.show_check_result()
+
+    def _area(self, issue) -> str:
+        """Which part of the report an issue belongs to: book, cover, a chapter or the file."""
+        if not issue.where:
+            return "cover" if "cover" in issue.message.lower() else "book"
+        if self._chapter_for(issue.where):
+            return "chapter"
+        return "file"
+
+    def _chapter_for(self, where: str) -> Chapter | None:
+        for ch in self.book.chapters:
+            if ch.title.strip() == where:
+                return ch
+        m = re.fullmatch(r"Chapter (\d+)", where)
+        if m and 0 < int(m[1]) <= len(self.book.chapters):
+            return self.book.chapters[int(m[1]) - 1]
+        return None
+
+    def _issue_row(self, issue) -> QFrame:
+        row = QFrame(objectName="issueError" if issue.level == ERROR else "issue")
+        h = QHBoxLayout(row)
+        h.setContentsMargins(14, 10, 10, 10)
+        h.setSpacing(12)
+        c = theme.colors()
+        h.addWidget(status_dot(c.error if issue.level == ERROR else c.warn), 0)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(_label(issue.message, wrap=True))
+        kind = "Problem, stops the export" if issue.level == ERROR else "Warning"
+        text.addWidget(_label(f"{kind}" + (f" · {issue.where}" if issue.where else ""), "meta"))
+        h.addLayout(text, 1)
+        area = self._area(issue)
+        if area == "cover":
+            button = QPushButton("Choose Cover…")
+            button.clicked.connect(self.choose_cover)
+        elif area == "book":
+            button = QPushButton("Edit Details")
+            button.clicked.connect(self.show_details)
+        elif area == "chapter":
+            button = QPushButton("Go to Chapter")
+            button.clicked.connect(lambda _c=False, w=issue.where: self.go_to_chapter(w))
+        else:
+            button = None
+        if button:
+            h.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+        return row
+
+    def _ok_row(self, text: str, meta: str = "") -> QFrame:
+        row = QFrame(objectName="okRow")
+        h = QHBoxLayout(row)
+        h.setContentsMargins(4, 8, 4, 8)
+        h.setSpacing(10)
+        mark = _label("✓", "okMark")
+        mark.setFixedWidth(14)
+        h.addWidget(mark)
+        h.addWidget(_label(text, wrap=True), 1)
+        if meta:
+            m = _label(meta, "meta")
+            m.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
+            h.addWidget(m)
+        return row
+
+    def _report_heading(self, text: str) -> None:
+        head = _label(text, "sectionTitle")
+        head.setFont(theme.ui_font(delta=2, weight=QFont.Weight.Medium))
+        self.check_list.addSpacing(10)
+        self.check_list.addWidget(head)
+        self.check_list.addSpacing(2)
+
+    def show_check_result(self):
+        if self._check is None:
+            return
+        issues, built, _rev, when = self._check
+        c = theme.colors()
+        errors = [i for i in issues if i.level == ERROR]
+        warnings = [i for i in issues if i.level != ERROR]
+        if errors:
+            self.check_headline.setText(
+                f"Fix {len(errors)} problem{'s' if len(errors) != 1 else ''} before export"
+            )
+        elif not self.book.chapters:
+            self.check_headline.setText("Add a chapter first")
+        else:
+            self.check_headline.setText("Ready to export")
+        self.check_counts.setText(
+            f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}"
+            f" · {len(errors)} problem{'s' if len(errors) != 1 else ''}"
+        )
+        stale = "" if self._check_fresh() else " The book changed since; check again."
+        self.check_time.setText(f"Checked at {when.toString('HH:mm')}.{stale}")
+
+        by_area: dict[str, list] = {"book": [], "cover": [], "chapter": [], "file": []}
+        for issue in errors + warnings:
+            by_area[self._area(issue)].append(issue)
+
+        def level(items, missing=False) -> str:
+            if missing:
+                return c.line
+            if any(i.level == ERROR for i in items):
+                return c.error
+            return c.warn if items else c.ok
+
+        self.check_bars["chapters"].setStyleSheet(
+            f"background: {level(by_area['chapter'] + by_area['book'])}; border-radius: 3px;"
+        )
+        self.check_bars["file"].setStyleSheet(
+            f"background: {level(by_area['file'], missing=not built)}; border-radius: 3px;"
+        )
+        self.check_bars["cover"].setStyleSheet(
+            f"background: {level(by_area['cover'])}; border-radius: 3px;"
+        )
+
+        _clear(self.check_list)
+        self._report_heading("Book")
+        for issue in by_area["book"] + by_area["cover"]:
+            self.check_list.addWidget(self._issue_row(issue))
+        if not by_area["book"]:
+            self.check_list.addWidget(self._ok_row("Title, author and language"))
+        if not by_area["cover"]:
+            self.check_list.addWidget(self._ok_row("Cover"))
+
+        self._report_heading("Chapters")
+        flagged = {}
+        for issue in by_area["chapter"]:
+            ch = self._chapter_for(issue.where)
+            flagged.setdefault(ch.id if ch else "", []).append(issue)
+        for n, ch in enumerate(self.book.chapters, 1):
+            for issue in flagged.get(ch.id, []):
+                self.check_list.addWidget(self._issue_row(issue))
+            if ch.id not in flagged:
+                pics = len(re.findall(r"!\[[^\]]*\]\(", ch.text)) if ch.format == MARKDOWN else 0
+                extra = f" · {pics} picture{'s' if pics != 1 else ''}" if pics else ""
+                self.check_list.addWidget(
+                    self._ok_row(
+                        f"{n}  {ch.title or 'Untitled chapter'}{extra}", f"{ch.word_count():,}"
+                    )
+                )
+        if not self.book.chapters:
+            self.check_list.addWidget(_label("The book has no chapters yet.", "meta"))
+
+        self._report_heading("EPUB file")
+        if not built:
+            self.check_list.addWidget(
+                _label("Pagatica builds and checks the file once the book has a chapter.", "meta")
+            )
+        else:
+            for issue in by_area["file"]:
+                self.check_list.addWidget(self._issue_row(issue))
+            if not by_area["file"]:
+                self.check_list.addWidget(self._ok_row("Package, contents list and reading order"))
+                self.check_list.addWidget(
+                    self._ok_row("Every page is valid XHTML, and every link finds its file")
+                )
+        self.check_list.addStretch()
+        if self.stage == "publish":
+            self.refresh_publish()
 
     def export(self):
         errors = [i for i in check_book(self.book) if i.level == ERROR]
         if errors:
-            dlg = CheckReportDialog(
-                check_book(self.book), self, can_export=False, checked_file=False
-            )
-            dlg.go_to_chapter.connect(self.go_to_chapter)
-            dlg.open()
+            self.check_now()
             return
         suggested = Path(self.start_folder()) / f"{safe_filename(self.book.display_title())}.epub"
         name, _ = QFileDialog.getSaveFileName(
@@ -1505,6 +2115,9 @@ class MainWindow(QMainWindow):
         self._reveal_button.clicked.connect(lambda: app_log.reveal(result.path))
         self._reveal_button.show()
         QTimer.singleShot(15000, self._hide_status)
+        self._last_export = f"Exported {result.path.name}, {size_text}"
+        if self.stage == "publish":
+            self.refresh_publish()
         if result.notes:
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Information)
@@ -1601,8 +2214,10 @@ class MainWindow(QMainWindow):
         AboutDialog(self, on_licences=self.show_licences).exec()
 
     def toggle_preview(self, checked: bool):
-        self.desk.setVisible(checked)
         self.settings.show_preview = checked
+        if self.stage == "write":
+            self.reader.setVisible(checked)
+            self.write_slot.setVisible(checked)
         if checked:
             self.refresh_preview()
 
@@ -1628,18 +2243,13 @@ class MainWindow(QMainWindow):
             self.import_files(paths)
         event.acceptProposedAction()
 
-    def changeEvent(self, event):
-        if event.type() == QEvent.Type.ApplicationPaletteChange:
-            QTimer.singleShot(0, self.apply_theme)
-        super().changeEvent(event)
-
     def closeEvent(self, event):
         if not self.maybe_save():
             event.ignore()
             return
         s = self.settings
         s.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
-        s.splitter_state = bytes(self.splitter.saveState().toBase64()).decode()
+        s.write_splitter = bytes(self.splitter.saveState().toBase64()).decode()
         self.store.save(s)
         log.info("Window closed")
         event.accept()

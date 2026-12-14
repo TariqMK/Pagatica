@@ -18,8 +18,11 @@ MAX_RECENT = 8
 @dataclass
 class Settings:
     window_geometry: str = ""  # Base64 from QWidget.saveGeometry()
-    splitter_state: str = ""
+    write_splitter: str = ""  # Base64 from QSplitter.saveState(): editor and preview widths
     show_preview: bool = True
+    stage: str = "write"  # Write, Design, Check or Publish, as the window was left
+    preview_device: str = "ereader"
+    preview_text_size: int = 100  # Percent
     last_folder: str = ""
     recent_projects: list[str] = field(default_factory=list)
 

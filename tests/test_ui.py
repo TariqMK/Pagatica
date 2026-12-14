@@ -78,3 +78,101 @@ def test_dragging_a_chapter_reorders_the_book(window, qapp):
     assert ids(window) == ["Two", "Three", "One"]
     window.undo_stack.undo()
     assert ids(window) == ["One", "Two", "Three"]
+
+
+# ---- The four stages --------------------------------------------------------------------------
+
+
+def test_stages_switch_and_formatting_is_only_for_write(window):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    assert window.stage == "write" and window.bold_action.isEnabled()
+    for key, page in (
+        ("design", window.design_page),
+        ("publish", window.publish_page),
+        ("write", window.write_page),
+    ):
+        window.set_stage(key)
+        assert window.stage_stack.currentWidget() is page
+        assert window.settings.stage == key
+    window.set_stage("design")
+    assert not window.bold_action.isEnabled()
+    assert window.reader.parent() is window.design_slot
+    window.set_stage("write")
+    assert window.reader.parent() is window.write_slot
+
+
+def test_book_details_open_the_publish_stage(window):
+    window.load_book(Book(title="T", chapters=[Chapter("One")]), None)
+    window.show_details()
+    assert window.stage == "publish"
+    assert not window.export_button.isVisible()
+
+
+def test_strip_shows_position_in_words_not_pages(window):
+    text = " ".join(["word"] * 300)
+    window.load_book(Book(chapters=[Chapter("One", text), Chapter("Two", text)]), None)
+    window.select_chapter(window.book.chapters[1].id)
+    assert window.chapter_heading.text() == "Chapter 2 of 2 · Two"
+    assert window.chapter_meta.text() == "300 words · about 1 min · starts at 50%"
+    assert "page" not in window.chapter_meta.text()
+
+
+def test_design_cards_set_the_style_and_font(window):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.set_stage("design")
+    window.style_cards["large"].click()
+    window.font_cards["literata"].click()
+    assert window.book.style == "large" and window.book.font == "literata"
+    assert window.style_cards["large"].isChecked()
+    assert window.reader.caption.text() == "Large print · Literata"
+
+
+def test_reader_device_and_text_size_are_remembered(window):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.reader.devices.buttons["phone"].click()
+    window.reader.size_slider.setValue(140)
+    assert window.settings.preview_device == "phone"
+    assert window.settings.preview_text_size == 140
+    window.refresh_preview()
+    assert "21.0px" in window.page.document().defaultStyleSheet()  # 15 px x 140 %
+
+
+def test_check_report_sorts_issues_and_goes_stale_after_an_edit(window):
+    from pagatica.check import WARNING, Issue
+
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "x")]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    issues = [
+        Issue(WARNING, "The book has no cover. Most readers and stores expect one."),
+        Issue(WARNING, "This chapter is empty.", "One"),
+        Issue(WARNING, "Points to a missing file: a.png.", "chapter-001.xhtml"),
+    ]
+    window.on_check_finished((issues, True))
+    assert window._area(issues[0]) == "cover"
+    assert window._area(issues[1]) == "chapter"
+    assert window._area(issues[2]) == "file"
+    assert window.check_headline.text() == "Ready to export"
+    assert window._check_fresh()
+    window.editor.setPlainText("changed")
+    assert not window._check_fresh()
+
+
+def test_publish_summary(window):
+    book = Book(title="Sea: a story", chapters=[Chapter("One", "![m](m.png) two words")])
+    window.load_book(book, None)
+    window.set_stage("publish")
+    lines = [label.text() for label in window.summary_lines if label.isVisible() or label.text()]
+    assert window.export_name.text() == "Sea a story.epub"
+    assert lines[0] == "1 chapter · 2 words"  # The picture is not words
+    assert lines[1] == "1 picture · no cover"
+
+
+def test_helpers():
+    from pagatica.ui.cards import excerpt_of
+    from pagatica.ui.main_window import reading_time
+
+    assert reading_time(0) == "no reading time"
+    assert reading_time(50) == "about 1 min"
+    assert reading_time(2300) == "about 10 min"
+    assert excerpt_of("# Title\n\nSee [the map](map.md) and **this**.") == "See the map and this."

@@ -46,7 +46,7 @@
     </svg>
     <div class="wrap hero-text">
       <h1>Text in. EPUB out.</h1>
-      <p class="lede">Pagatica turns Markdown files, text files and chapters you write into an EPUB ebook. You see every chapter as a book page while you work.</p>
+      <p class="lede">Pagatica turns Markdown files, text files and chapters you write into an EPUB ebook. You see every chapter on a reader while you work.</p>
       <div class="actions">
         <a class="btn" id="hero-download" href="https://github.com/TariqMK/Pagatica/releases/latest">Download</a>
         <a class="btn btn-ghost" href="https://github.com/TariqMK/Pagatica">View source</a>
@@ -55,47 +55,51 @@
     </div>
 
     <div class="wrap">
-      <div class="window hero-window" aria-label="Pagatica with a sample book open: the chapter list, the chapter text in the editor and the same chapter set as a book page" role="img">
+      <div class="window hero-window" aria-label="Pagatica's Write stage with a sample book open: the chapters as small pages along the top, the chapter text in the editor and the same chapter on an e-reader" role="img">
         <div class="win-bar">
           <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="win-title">The Harbour Keeper</span>
-          <span class="win-tools"><span class="tool">Classic</span><span class="tool tool-export">Export EPUB</span></span>
+          <span class="win-name">Pagatica <span class="mono" id="side-version">v1.0.0</span></span>
+          <span class="stages"><span class="on">Write</span><span>Design</span><span>Check</span><span>Publish</span></span>
+          <span class="win-tools"><span class="tool tool-export">Export EPUB</span></span>
+        </div>
+        <div class="win-strip">
+          <div class="strip-book">
+            <div class="mini-cover" aria-hidden="true"><i></i><i></i></div>
+          </div>
+          <ol class="ch-cards">
+              <li><span class="card"><b>Arrival</b><i style="--l:5"></i></span><span class="n">1</span></li>
+              <li class="sel"><span class="card"><b>The lamp room</b><i style="--l:5"></i></span><span class="n">2</span></li>
+              <li><span class="card"><b>Low tide</b><i style="--l:3"></i></span><span class="n">3</span></li>
+              <li><span class="card"><b>Letters</b><i style="--l:2"></i></span><span class="n">4</span></li>
+              <li><span class="card"><b>The north wind</b><i style="--l:1"></i></span><span class="n">5</span></li>
+          </ol>
+          <div class="strip-info">
+            <b>Chapter 2 of 5 · The lamp room</b>
+            <span class="mono"><span id="hero-count-side">123</span> words · about 1 min · starts at 42%</span>
+          </div>
         </div>
         <div class="win-body">
-          <aside class="w-side">
-            <div class="book-head">
-              <div class="mini-cover" aria-hidden="true"><i></i><i></i></div>
-              <div class="book-meta">
-                <b>The Harbour Keeper</b>
-                <span>Mara Ellison</span>
-                <span>5 chapters</span>
-              </div>
-            </div>
-            <div class="ch-head"><span>Chapters</span><span class="mono" id="hero-total">331 words</span></div>
-            <ol class="ch-list">
-              <li><span class="n">1</span><span class="t">Arrival</span><span class="c">139</span></li>
-              <li class="sel"><span class="n">2</span><span class="t">The lamp room</span><span class="c" id="hero-count-side">123</span></li>
-              <li><span class="n">3</span><span class="t">Low tide</span><span class="c">38</span></li>
-              <li><span class="n">4</span><span class="t">Letters</span><span class="c">20</span></li>
-              <li><span class="n">5</span><span class="t">The north wind</span><span class="c">11</span></li>
-            </ol>
-            <div class="side-foot"><span>Pagatica</span><span class="mono" id="side-version">v1.0.0</span></div>
-          </aside>
           <div class="w-editor">
-            <div class="ed-text">
-              <p class="ed-h"><span class="mk"># </span>The lamp room</p>
-              <p>The stairs turned eleven times before they reached the glass. Ada counted them every night, the way her father had, and every night she lost count somewhere around the seventh turn.</p>
-              <p id="ed-typing"><span id="ed-typed"></span><span class="caret" aria-hidden="true"></span></p>
+            <div class="ed-card">
+              <div class="ed-bar" aria-hidden="true"><span class="ed-style">Body Text</span><b>B</b><i>I</i><span>❝</span><span>≡</span><span>⁂</span></div>
+              <div class="ed-text">
+                <p class="ed-h">The lamp room</p>
+                <p>The stairs turned eleven times before they reached the glass. Ada counted them every night, the way her father had, and every night she lost count somewhere around the seventh turn.</p>
+                <p id="ed-typing"><span id="ed-typed"></span><span class="caret" aria-hidden="true"></span></p>
+              </div>
+              <div class="ed-foot"><span>Markdown</span><span class="mono" id="hero-count">123 words</span></div>
             </div>
-            <div class="ed-foot"><span class="select">Markdown</span><span class="mono" id="hero-count">123 words</span></div>
           </div>
           <div class="w-preview">
-            <div class="page page-classic">
-              <h3>The lamp room</h3>
-              <p>The stairs turned eleven times before they reached the glass. Ada counted them every night, the way her father had, and every night she lost count somewhere around the seventh turn.</p>
-              <p id="pv-typed"></p>
+            <div class="devices" aria-hidden="true"><span>Phone</span><span class="on">E-reader</span><span>Tablet</span></div>
+            <div class="device">
+              <div class="page page-classic">
+                <h3>The lamp room</h3>
+                <p>The stairs turned eleven times before they reached the glass. Ada counted them every night, the way her father had, and every night she lost count somewhere around the seventh turn.</p>
+                <p id="pv-typed"></p>
+              </div>
             </div>
-            <div class="pv-foot">Classic · Serif, indented paragraphs</div>
+            <div class="pv-foot">Classic · Literata · book of <span class="mono" id="hero-total">331 words</span></div>
           </div>
         </div>
       </div>
@@ -122,9 +126,9 @@
 
     <article class="panel wide">
       <div class="panel-text">
-        <p class="path">View › Preview</p>
-        <h3>The page changes as you type</h3>
-        <p>Headings, italics, scene breaks and footnotes appear on the page the way a reader will show them.</p>
+        <p class="path">Write</p>
+        <h3>The reader changes as you type</h3>
+        <p>Headings, italics, scene breaks and footnotes appear the way a reading app will show them. Switch between a phone, an e-reader and a tablet to see the text reflow.</p>
       </div>
       <div class="md-demo" aria-label="Markdown lines on the left and the same lines set as a book page on the right" role="img">
         <div class="md-src mono">
@@ -146,9 +150,9 @@
 
     <article class="panel">
       <div class="panel-text">
-        <p class="path">Book › Reading Style</p>
+        <p class="path">Design</p>
         <h3>Four reading styles</h3>
-        <p>One choice sets the typeface family, the text size, the line spacing and the paragraph indents in the finished book. Add one of ten fonts from <span class="mono">Book › Font</span> to carry it inside the book.</p>
+        <p>One choice sets the typeface family, the text size, the line spacing and the paragraph indents in the finished book. Pick one of ten fonts to carry inside the book.</p>
       </div>
       <div class="styles-demo">
         <div class="seg" role="tablist" aria-label="Reading style">
@@ -165,7 +169,7 @@
 
     <article class="panel">
       <div class="panel-text">
-        <p class="path">Book › Check Book</p>
+        <p class="path">Check</p>
         <h3>Problems found before a reader finds them</h3>
         <p>A missing cover, an empty chapter, a picture that isn't there or a link that leads nowhere. Then the EPUB file itself is checked.</p>
       </div>
@@ -210,8 +214,8 @@
     <div class="grid">
       <div><h4>Markdown and text files</h4><p>Import .md and .txt files. Each one becomes a chapter.</p></div>
       <div><h4>Write in the app</h4><p>Type a chapter in the editor. A formatting bar adds bold, headings, lists and links.</p></div>
-      <div><h4>Drag to reorder</h4><p>Move a chapter in the list. Undo puts it back.</p></div>
-      <div><h4>Live page preview</h4><p>See the selected chapter as a book page as you type.</p></div>
+      <div><h4>Drag to reorder</h4><p>Move a chapter along the strip of pages. Undo puts it back.</p></div>
+      <div><h4>Reader preview</h4><p>See the chapter on a phone, e-reader or tablet as you type.</p></div>
       <div><h4>Ten book fonts</h4><p>Literata, EB Garamond, OpenDyslexic and seven more, carried inside the book.</p></div>
       <div><h4>Check Book</h4><p>A report of common problems, and a check of the EPUB file.</p></div>
       <div><h4>Cover and book details</h4><p>Title, authors, language, publisher and description.</p></div>

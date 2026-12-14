@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from functools import cache
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, Qt
@@ -34,10 +35,15 @@ SANS_FAMILIES = [
 MONO_FAMILIES = ["SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"]
 
 
+_SYSTEM_DARK: bool | None = None  # The system palette's darkness, read before ours replaces it
+
+
 def is_dark() -> bool:
     hints = QGuiApplication.styleHints()
     if hints.colorScheme() != Qt.ColorScheme.Unknown:
         return hints.colorScheme() == Qt.ColorScheme.Dark
+    if _SYSTEM_DARK is not None:
+        return _SYSTEM_DARK
     return QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
 
 
@@ -102,12 +108,68 @@ def ui_font(delta: float = 0, weight: QFont.Weight | None = None) -> QFont:
 # ---- Colours ----------------------------------------------------------------------------------
 
 
-def role(name: QPalette.ColorRole, group=QPalette.ColorGroup.Active) -> QColor:
-    return QApplication.palette().color(group, name)
+@dataclass(frozen=True)
+class Colors:
+    """One set of colours for the whole window. Neutrals carry no hue; gold is the one accent."""
+
+    bg: str  # Window
+    bar: str  # Top bar
+    strip: str  # Chapter strip
+    card: str  # Cards, fields and the editor
+    ink: str  # Primary text
+    ink2: str  # Body text in the editor
+    muted: str  # Secondary text, at least 4.5 : 1 on bg and card
+    hair: str  # Hairlines
+    seg: str  # Switch track
+    seg_on: str  # Selected switch segment
+    button: str  # Main button
+    button_text: str
+    paper: str  # Preview page and chapter cards
+    paper_ink: str
+    line: str  # Placeholder lines, empty bar segments
+    desk_top: str  # Around the preview, centre of the light
+    desk_bottom: str
+    bezel: str  # The reader device
+    accent: str  # Gold: selection and the one thing that matters
+    accent_ink: str  # Gold as text, dark enough to read
+    ok: str
+    warn: str
+    error: str
+    warn_bg: str
+    error_bg: str
 
 
-def mix(a: QColor, b: QColor, t: float) -> QColor:
+LIGHT = Colors(
+    bg="#f3f1ec", bar="#faf9f6", strip="#efece6", card="#ffffff", ink="#1f1d1a",
+    ink2="#36332e", muted="#6b675f", hair="#e0dcd3", seg="#e7e3db", seg_on="#ffffff",
+    button="#1f1d1a", button_text="#f6ecd5", paper="#fcfbf8", paper_ink="#1f1c18",
+    line="#d9d4c9", desk_top="#f9f7f3", desk_bottom="#e5e0d6", bezel="#2a2a2d",
+    accent="#c9a96a", accent_ink="#8a6a2c", ok="#4f7f4a", warn="#b7862b", error="#b4483c",
+    warn_bg="#fbf4e3", error_bg="#f9e8e5",
+)  # fmt: skip
+DARK = Colors(
+    bg="#0e0e0f", bar="#161618", strip="#131315", card="#1c1c1f", ink="#ecebe8",
+    ink2="#cfccc6", muted="#94918b", hair="#2c2c2f", seg="#202023", seg_on="#323237",
+    button="#ecebe8", button_text="#141416", paper="#1f1e1c", paper_ink="#e8e4dc",
+    line="#3b3934", desk_top="#1e1e21", desk_bottom="#101012", bezel="#2c2c30",
+    accent="#c9a96a", accent_ink="#d8ba7e", ok="#82b37d", warn="#d6ab52", error="#e5806f",
+    warn_bg="#27210f", error_bg="#2b1714",
+)  # fmt: skip
+
+
+def colors() -> Colors:
+    return DARK if is_dark() else LIGHT
+
+
+def qc(name: str, alpha: float = 1.0) -> QColor:
+    c = QColor(name)
+    c.setAlphaF(alpha)
+    return c
+
+
+def mix(a: QColor | str, b: QColor | str, t: float) -> QColor:
     """A colour t of the way from a to b."""
+    a, b = QColor(a), QColor(b)
     return QColor(
         round(a.red() + (b.red() - a.red()) * t),
         round(a.green() + (b.green() - a.green()) * t),
@@ -116,42 +178,70 @@ def mix(a: QColor, b: QColor, t: float) -> QColor:
 
 
 def text_color() -> QColor:
-    return role(QPalette.ColorRole.WindowText)
+    return QColor(colors().ink)
 
 
 def secondary_text() -> QColor:
-    # 68% of the way from background to text keeps above 4.5 : 1 in light and dark mode.
-    return mix(role(QPalette.ColorRole.Window), text_color(), 0.68)
+    return QColor(colors().muted)
 
 
 def markup_color() -> QColor:
     """Markdown symbols in the editor: present but quieter than the words."""
-    return mix(role(QPalette.ColorRole.Base), role(QPalette.ColorRole.Text), 0.45)
+    c = colors()
+    return mix(c.card, c.ink, 0.4)
 
 
 def hairline() -> QColor:
-    c = QColor(text_color())
-    c.setAlphaF(0.12)
-    return c
+    return QColor(colors().hair)
 
 
 def desk_color() -> QColor:
-    """Background around the preview page."""
-    window = role(QPalette.ColorRole.Window)
-    return window.darker(106) if not is_dark() else window.darker(125)
+    return QColor(colors().desk_bottom)
 
 
 def paper_colors() -> tuple[QColor, QColor]:
     """Page and ink for the preview: warm paper by day, a night page in dark mode."""
-    if is_dark():
-        return QColor("#1f1e1d"), QColor("#e8e4dc")
-    return QColor("#fcfbf8"), QColor("#1f1c18")
+    c = colors()
+    return QColor(c.paper), QColor(c.paper_ink)
 
 
-def css(color: QColor) -> str:
+def css(color: QColor | str) -> str:
+    color = QColor(color)
     if color.alpha() == 255:
         return color.name()
     return f"rgba({color.red()}, {color.green()}, {color.blue()}, {color.alphaF():.2f})"
+
+
+def app_palette() -> QPalette:
+    """Qt's palette from our colours, so menus, fields and dialogs match the window."""
+    c = colors()
+    pal = QPalette()
+    R = QPalette.ColorRole
+    roles = {
+        R.Window: c.bg, R.WindowText: c.ink, R.Base: c.card, R.AlternateBase: c.strip,
+        R.Text: c.ink, R.Button: c.card, R.ButtonText: c.ink, R.BrightText: c.ink,
+        R.ToolTipBase: c.card, R.ToolTipText: c.ink, R.PlaceholderText: c.muted,
+        R.Link: c.accent_ink, R.LinkVisited: c.accent_ink, R.HighlightedText: c.ink,
+        R.Light: c.card, R.Midlight: c.hair, R.Mid: c.hair, R.Dark: c.line, R.Shadow: "#000000",
+    }  # fmt: skip
+    for r, value in roles.items():
+        pal.setColor(r, QColor(value))
+    pal.setColor(R.Highlight, mix(c.card, c.accent, 0.42))
+    pal.setColor(R.Accent, QColor(c.accent))
+    disabled = mix(c.bg, c.ink, 0.38)
+    for r in (R.Text, R.ButtonText, R.WindowText):
+        pal.setColor(QPalette.ColorGroup.Disabled, r, disabled)
+    return pal
+
+
+def install(app: QApplication) -> None:
+    """One look on every system: Fusion, drawn in our colours. Call again when the mode changes."""
+    global _SYSTEM_DARK
+    if _SYSTEM_DARK is None:
+        _SYSTEM_DARK = app.palette().color(QPalette.ColorRole.Window).lightness() < 128
+    if app.style().name().lower() != "fusion":
+        app.setStyle("Fusion")
+    app.setPalette(app_palette())
 
 
 # ---- Icons ------------------------------------------------------------------------------------
@@ -162,9 +252,9 @@ def _svg(name: str) -> bytes:
     return asset("icons", f"{name}.svg").read_bytes()
 
 
-def icon(name: str, color: QColor | None = None, size: int = 18) -> QIcon:
+def icon(name: str, color: QColor | str | None = None, size: int = 18) -> QIcon:
     """A Lucide icon drawn in the text colour, at 1x and 2x, with a 1.5 stroke."""
-    color = color or secondary_text()
+    color = QColor(color) if color else secondary_text()
     data = (
         _svg(name)
         .replace(b"currentColor", color.name().encode())

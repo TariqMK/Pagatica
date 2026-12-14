@@ -1,0 +1,502 @@
+"""The redesigned window's own pieces: chapter cards, the reader preview, style and font cards,
+and the bar that shows each chapter by its length."""
+
+from __future__ import annotations
+
+import re
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QTextDocument
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..styles import Style, preview_css
+from . import theme
+from .widgets import PageView
+
+CHAPTER_EXCERPT = Qt.ItemDataRole.UserRole + 2
+
+# Reader screens, in logical pixels: (name, screen width, height / width, bezel, corner, margin)
+DEVICES = {
+    "phone": ("Phone", 236, 2.05, 9, 26, 16),
+    "ereader": ("E-reader", 300, 1.36, 16, 14, 22),
+    "tablet": ("Tablet", 400, 1.33, 14, 18, 30),
+}
+DEFAULT_DEVICE = "ereader"
+
+
+def _shadow(p: QPainter, rect: QRectF, radius: float, strength: float) -> None:
+    """A soft neutral shadow under a rect: a few widening, fading layers."""
+    p.setPen(Qt.PenStyle.NoPen)
+    for i, a in enumerate((0.05, 0.05, 0.06, 0.08)):
+        grow = (4 - i) * 2.5
+        p.setBrush(QColor(0, 0, 0, round(255 * a * strength)))
+        p.drawRoundedRect(
+            rect.adjusted(-grow, -grow + 3, grow, grow + 5), radius + grow, radius + grow
+        )
+
+
+# ---- Chapter cards ----------------------------------------------------------------------------
+
+
+class ChapterCardDelegate(QStyledItemDelegate):
+    """A chapter as a small page: its title and how it opens, with its number underneath."""
+
+    CARD = QSize(78, 92)
+    family = "serif"  # The book's preview family, set by the window
+
+    def sizeHint(self, option, index):
+        return QSize(self.CARD.width() + 12, self.CARD.height() + 30)
+
+    def paint(self, p: QPainter, option: QStyleOptionViewItem, index):
+        c = theme.colors()
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        r = option.rect
+        card = QRectF(r.left() + 6, r.top() + 8, self.CARD.width(), self.CARD.height())
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _shadow(p, card, 3, 0.55 if not theme.is_dark() else 1.4)
+        p.setBrush(QColor(c.paper))
+        if selected:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(card, 3, 3)
+            p.setPen(theme.qc(c.accent))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            pen = p.pen()
+            pen.setWidthF(2)
+            p.setPen(pen)
+            p.drawRoundedRect(card.adjusted(-1, -1, 1, 1), 4, 4)
+        else:
+            edge = theme.mix(c.hair, c.ink, 0.25 if hover else 0.0)
+            p.setPen(edge)
+            p.drawRoundedRect(card, 3, 3)
+
+        ink = QColor(c.paper_ink)
+        title = index.data(Qt.ItemDataRole.DisplayRole) or "Untitled chapter"
+        tf = QFont(self.family)
+        tf.setPixelSize(8)
+        p.setFont(tf)
+        p.setPen(ink)
+        inner = card.adjusted(7, 9, -7, -6)
+        fm = QFontMetricsF(tf)
+        p.drawText(
+            QRectF(inner.left(), inner.top(), inner.width(), fm.height()),
+            Qt.AlignmentFlag.AlignHCenter,
+            fm.elidedText(title, Qt.TextElideMode.ElideRight, inner.width()),
+        )
+        excerpt = index.data(CHAPTER_EXCERPT) or ""
+        if excerpt:
+            ef = QFont(self.family)
+            ef.setPixelSize(5)
+            p.setFont(ef)
+            p.setPen(theme.qc(c.paper_ink, 0.62))
+            body = QRectF(inner.left(), inner.top() + fm.height() + 5, inner.width(), 0)
+            body.setBottom(inner.bottom())
+            p.drawText(body, Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap, excerpt)
+
+        nf = theme.mono_font()
+        nf.setPixelSize(10)
+        p.setFont(nf)
+        p.setPen(QColor(c.accent_ink if selected else c.muted))
+        p.drawText(
+            QRectF(card.left(), card.bottom() + 5, card.width(), 14),
+            Qt.AlignmentFlag.AlignHCenter,
+            f"{index.row() + 1}",
+        )
+        p.restore()
+
+
+def excerpt_of(text: str, limit: int = 260) -> str:
+    """The opening words of a chapter without Markdown marks, for its card."""
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("!["):
+            continue
+        line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)  # Links keep their words
+        out.append(line.lstrip(">-*0123456789. ").replace("*", "").replace("_", ""))
+        if sum(len(x) for x in out) > limit:
+            break
+    return " ".join(out)[:limit]
+
+
+# ---- Switches ---------------------------------------------------------------------------------
+
+
+class Segmented(QFrame):
+    """A row of choices on one track, one of them selected."""
+
+    changed = Signal(str)
+
+    def __init__(self, choices: list[tuple[str, str]], object_name: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName(object_name)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons: dict[str, QPushButton] = {}
+        for key, label in choices:
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setAccessibleName(label)
+            b.clicked.connect(lambda _c=False, k=key: self.changed.emit(k))
+            self.group.addButton(b)
+            self.buttons[key] = b
+            row.addWidget(b)
+
+    def set_current(self, key: str) -> None:
+        if key in self.buttons:
+            self.buttons[key].setChecked(True)
+
+
+# ---- Reader preview ---------------------------------------------------------------------------
+
+
+class DeviceFrame(QWidget):
+    """A reader drawn around the preview. The screen width changes with the device, so the text
+    reflows as it would on that kind of reader. The text size never scales with the drawing."""
+
+    def __init__(self, page: PageView, parent=None):
+        super().__init__(parent)
+        self.page = page
+        page.setParent(self)
+        self.device = DEFAULT_DEVICE
+        self.setMinimumSize(220, 300)
+        self._screen = QRectF()
+
+    def set_device(self, key: str) -> None:
+        self.device = key if key in DEVICES else DEFAULT_DEVICE
+        self.page.document().setDocumentMargin(DEVICES[self.device][5])
+        self._layout()
+        self.update()
+
+    def resizeEvent(self, event):
+        self._layout()
+        super().resizeEvent(event)
+
+    def _layout(self) -> None:
+        _name, width, ratio, bezel, _r, _m = DEVICES[self.device]
+        avail_w, avail_h = self.width() - 24, self.height() - 24
+        screen_w = min(width, avail_w - 2 * bezel)
+        screen_h = min(screen_w * ratio, avail_h - 2 * bezel)
+        screen_w = max(120, screen_w)
+        x = (self.width() - screen_w) / 2
+        y = max(12, (self.height() - screen_h) / 2 - 4)
+        self._screen = QRectF(x, y, screen_w, screen_h)
+        self.page.setGeometry(self._screen.toRect())
+
+    def paintEvent(self, _event):
+        c = theme.colors()
+        _name, _w, _ratio, bezel, radius, _m = DEVICES[self.device]
+        body = self._screen.adjusted(-bezel, -bezel, bezel, bezel)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _shadow(p, body, radius, 1.0 if not theme.is_dark() else 2.2)
+        p.setBrush(QColor(c.bezel))
+        p.setPen(theme.mix(c.bezel, "#ffffff", 0.12))
+        p.drawRoundedRect(body, radius, radius)
+        p.setBrush(QColor(c.paper))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(self._screen.adjusted(-1, -1, 1, 1), 3, 3)
+
+
+class ReaderView(QWidget):
+    """The preview: a device switch, the reader, a text-size control and a caption."""
+
+    device_changed = Signal(str)
+    text_size_changed = Signal(int)
+
+    def __init__(self, page: PageView, parent=None):
+        super().__init__(parent)
+        self.setObjectName("desk")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 12)
+        layout.setSpacing(8)
+        self.devices = Segmented([(k, v[0]) for k, v in DEVICES.items()], "pill")
+        self.devices.setToolTip("The width of the reader's screen. The text reflows to fit it.")
+        self.devices.changed.connect(self._device)
+        top = QHBoxLayout()
+        top.addStretch()
+        top.addWidget(self.devices)
+        top.addStretch()
+        layout.addLayout(top)
+        self.frame = DeviceFrame(page)
+        layout.addWidget(self.frame, 1)
+
+        size_row = QHBoxLayout()
+        size_row.addStretch()
+        small = QLabel("A", objectName="meta")
+        self.size_slider = QSlider(Qt.Orientation.Horizontal)
+        self.size_slider.setRange(80, 160)
+        self.size_slider.setSingleStep(10)
+        self.size_slider.setPageStep(20)
+        self.size_slider.setFixedWidth(110)
+        self.size_slider.setAccessibleName("Text size")
+        self.size_slider.setToolTip("Text size, as a reader might set it")
+        self.size_slider.valueChanged.connect(self.text_size_changed.emit)
+        big = QLabel("A", objectName="meta")
+        f = big.font()
+        f.setPointSizeF(f.pointSizeF() + 4)
+        big.setFont(f)
+        size_row.addWidget(small)
+        size_row.addWidget(self.size_slider)
+        size_row.addWidget(big)
+        size_row.addStretch()
+        layout.addLayout(size_row)
+        self.caption = QLabel(objectName="meta")
+        self.caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(self.caption)
+        note = QLabel("Readers can change the size and the font.", objectName="meta")
+        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(note)
+
+    def _device(self, key: str) -> None:
+        self.frame.set_device(key)
+        self.device_changed.emit(key)
+
+    def set_device(self, key: str) -> None:
+        self.devices.set_current(key if key in DEVICES else DEFAULT_DEVICE)
+        self.frame.set_device(key)
+
+    def set_text_size(self, percent: int) -> None:
+        self.size_slider.blockSignals(True)
+        self.size_slider.setValue(max(80, min(160, percent)))
+        self.size_slider.blockSignals(False)
+
+
+# ---- Style and font cards ---------------------------------------------------------------------
+
+SAMPLE = (
+    "The stairs turned eleven times before they reached the glass. Ada counted them every "
+    "night, the way her father had."
+)
+SAMPLE_2 = "She lit the lamp at 17:42, exactly, and wrote it down."
+
+
+class ChoiceCard(QAbstractButton):
+    """A card that shows a choice instead of naming it. Gold edge when chosen."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def _frame(self, p: QPainter) -> QRectF:
+        c = theme.colors()
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(QColor(c.card))
+        if self.isChecked():
+            pen = p.pen()
+            pen.setColor(QColor(c.accent))
+            pen.setWidthF(2)
+            p.setPen(pen)
+        else:
+            hover = self.underMouse()
+            p.setPen(theme.mix(c.hair, c.ink, 0.3 if hover else 0.0))
+        p.drawRoundedRect(r, 10, 10)
+        if self.hasFocus():
+            pen = p.pen()
+            pen.setColor(theme.qc(c.accent, 0.6))
+            pen.setWidthF(1)
+            pen.setStyle(Qt.PenStyle.DotLine)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(3, 3, -3, -3), 8, 8)
+        return r
+
+
+class StyleCard(ChoiceCard):
+    """A reading style shown as a few lines set in it."""
+
+    def __init__(self, style: Style, parent=None):
+        super().__init__(parent)
+        self.style_ = style
+        self.family = "serif"
+        self.setAccessibleName(f"{style.name} reading style")
+        self.setToolTip(style.summary)
+        self.setMinimumSize(200, 150)
+
+    def sizeHint(self):
+        return QSize(240, 154)
+
+    def paintEvent(self, _event):
+        c = theme.colors()
+        p = QPainter(self)
+        r = self._frame(p)
+        inner = r.adjusted(14, 12, -14, -10)
+        doc = QTextDocument()
+        doc.setDocumentMargin(0)
+        family = self.family if self.style_.family == "serif" else theme.sans_family()
+        doc.setDefaultStyleSheet(
+            preview_css(self.style_.key, family, 10.5, theme.line_spacing(family))
+            + f"body {{ color: {c.ink2}; }}"
+        )
+        doc.setHtml(f"<html><body><p class='first'>{SAMPLE}</p><p>{SAMPLE_2}</p></body></html>")
+        doc.setTextWidth(inner.width())
+        p.save()
+        p.translate(inner.topLeft())
+        clip = QRectF(0, 0, inner.width(), inner.height() - 24)
+        p.setClipRect(clip)
+        doc.drawContents(p, clip)
+        p.restore()
+        name_font = QFont(self.font())
+        name_font.setWeight(QFont.Weight.Medium)
+        p.setFont(name_font)
+        p.setPen(QColor(c.ink))
+        fm = QFontMetricsF(name_font)
+        base = QPointF(inner.left(), inner.bottom() - 2)
+        p.drawText(base, self.style_.name)
+        p.setFont(self.font())
+        p.setPen(QColor(c.muted))
+        p.drawText(
+            base + QPointF(fm.horizontalAdvance(self.style_.name) + 8, 0), self.style_.summary
+        )
+
+
+class FontCard(ChoiceCard):
+    """A font shown by its own letters."""
+
+    def __init__(self, key: str, name: str, summary: str, family: str, parent=None):
+        super().__init__(parent)
+        self.key, self.name, self.family = key, name, family
+        self.setAccessibleName(f"{name} font")
+        self.setToolTip(summary)
+        self.setMinimumSize(110, 78)
+
+    def sizeHint(self):
+        return QSize(130, 80)
+
+    def paintEvent(self, _event):
+        c = theme.colors()
+        p = QPainter(self)
+        r = self._frame(p)
+        sample = QFont(self.family)
+        sample.setPixelSize(26)
+        p.setFont(sample)
+        p.setPen(QColor(c.ink))
+        p.drawText(
+            QRectF(r.left() + 12, r.top() + 6, r.width() - 24, 36),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            "Ag",
+        )
+        p.setFont(self.font())
+        fm = QFontMetricsF(self.font())
+        p.setPen(QColor(c.ink if self.isChecked() else c.ink2))
+        p.drawText(
+            QRectF(r.left() + 12, r.bottom() - 26, r.width() - 24, 18),
+            Qt.AlignmentFlag.AlignLeft,
+            fm.elidedText(self.name, Qt.TextElideMode.ElideRight, r.width() - 24),
+        )
+
+
+# ---- The book by chapter length ---------------------------------------------------------------
+
+
+class LengthBar(QWidget):
+    """Every chapter as a segment as long as its word count. Select one to open it."""
+
+    chapter_clicked = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(26)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName("Chapters by length")
+        self.chapters: list[tuple[str, str, int]] = []  # id, title, words
+        self.current: str | None = None
+        self._rects: list[tuple[QRectF, str, str, int]] = []
+
+    def set_chapters(self, chapters: list[tuple[str, str, int]], current: str | None) -> None:
+        self.chapters, self.current = chapters, current
+        self.update()
+
+    def sizeHint(self):
+        return QSize(400, 26)
+
+    def paintEvent(self, _event):
+        c = theme.colors()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0, 2, 0, -2)
+        self._rects = []
+        if not self.chapters:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c.line))
+            p.drawRoundedRect(r, 5, 5)
+            return
+        gap = 2.0
+        total = sum(max(1, w) for _i, _t, w in self.chapters)
+        usable = r.width() - gap * (len(self.chapters) - 1)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 5, 5)
+        p.setClipPath(clip)
+        x = r.left()
+        small = QFont(self.font())
+        small.setPixelSize(11)
+        p.setFont(small)
+        fm = QFontMetricsF(small)
+        for n, (cid, title, words) in enumerate(self.chapters, 1):
+            w = max(3.0, usable * max(1, words) / total)
+            seg = QRectF(x, r.top(), w, r.height())
+            on = cid == self.current
+            p.fillRect(seg, QColor(c.accent if on else c.line))
+            label = f"{n} {title}"
+            room = w - 12
+            if room > fm.horizontalAdvance(f"{n}"):
+                p.setPen(QColor("#2a2010" if on else c.ink2))
+                p.drawText(
+                    seg.adjusted(6, 0, -6, 0),
+                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                    fm.elidedText(label, Qt.TextElideMode.ElideRight, room)
+                    if room > fm.horizontalAdvance(label[:4] + "…")
+                    else f"{n}",
+                )
+            self._rects.append((seg, cid, title, words))
+            x += w + gap
+
+    def _at(self, pos) -> tuple[QRectF, str, str, int] | None:
+        for item in self._rects:
+            if item[0].adjusted(-1, -4, 1, 4).contains(QPointF(pos)):
+                return item
+        return None
+
+    def mouseMoveEvent(self, event):
+        hit = self._at(event.position())
+        if hit:
+            n = [r[1] for r in self._rects].index(hit[1]) + 1
+            self.setToolTip(f"{n} · {hit[2] or 'Untitled chapter'} · {hit[3]:,} words")
+        else:
+            self.setToolTip("")
+
+    def mousePressEvent(self, event):
+        hit = self._at(event.position())
+        if hit and event.button() == Qt.MouseButton.LeftButton:
+            self.chapter_clicked.emit(hit[1])
+
+
+def status_dot(color: str, size: int = 8) -> QLabel:
+    dot = QLabel()
+    dot.setFixedSize(size, size)
+    dot.setStyleSheet(f"background: {color}; border-radius: {size // 2}px;")
+    return dot

@@ -1,27 +1,22 @@
-"""Dialogs: the book check report, About, Licences and the View Logs fallback."""
+"""Dialogs: About, Licences and the View Logs fallback."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QPlainTextEdit,
     QPushButton,
-    QStyle,
-    QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
 )
 
 from .. import APP_NAME, __version__
-from ..check import ERROR, Issue
 from ..paths import asset, file_manager_name
 from . import theme
 
@@ -38,108 +33,6 @@ def _detail(text: str) -> QLabel:
     label.setWordWrap(True)
     label.setStyleSheet(f"color: {theme.css(theme.secondary_text())};")
     return label
-
-
-class CheckReportDialog(QDialog):
-    """Lists problems (which stop an export) and warnings, each with its chapter."""
-
-    go_to_chapter = Signal(str)  # The 'where' text of an issue
-    export_requested = Signal()
-
-    def __init__(
-        self,
-        issues: list[Issue],
-        parent=None,
-        *,
-        can_export: bool = True,
-        checked_file: bool = True,
-    ):
-        super().__init__(parent)
-        self.setWindowTitle("Check Book")
-        self.setMinimumWidth(640)
-        errors = [i for i in issues if i.level == ERROR]
-        warnings = [i for i in issues if i.level != ERROR]
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 16)
-        layout.setSpacing(8)
-        if not issues:
-            layout.addWidget(_headline("No problems found"))
-            what = (
-                "The book and the EPUB file it makes pass every check."
-                if checked_file
-                else "The book passes every check."
-            )
-            layout.addWidget(
-                _detail(
-                    what + " Pagatica checks the common EPUB problems; "
-                    "a store may run stricter checks."
-                )
-            )
-        else:
-            parts = []
-            if errors:
-                parts.append(f"{len(errors)} problem{'s' if len(errors) != 1 else ''}")
-            if warnings:
-                parts.append(f"{len(warnings)} warning{'s' if len(warnings) != 1 else ''}")
-            layout.addWidget(_headline(" and ".join(parts)))
-            layout.addWidget(
-                _detail(
-                    "Fix the problems before you export. Warnings don't stop the export."
-                    if errors
-                    else "The book can be exported. Double-click a warning to go to it."
-                )
-            )
-            tree = QTreeWidget()
-            tree.setRootIsDecorated(False)
-            tree.setHeaderLabels(["Issue", "Where"])
-            tree.setUniformRowHeights(False)
-            tree.setWordWrap(True)
-            style = self.style()
-            err_icon = style.standardIcon(QStyle.StandardPixmap.SP_MessageBoxCritical)
-            warn_icon = style.standardIcon(QStyle.StandardPixmap.SP_MessageBoxWarning)
-            for issue in errors + warnings:
-                item = QTreeWidgetItem([issue.message, issue.where])
-                item.setIcon(0, err_icon if issue.level == ERROR else warn_icon)
-                item.setToolTip(0, issue.message)
-                item.setData(
-                    0,
-                    Qt.ItemDataRole.AccessibleTextRole,
-                    f"{'Problem' if issue.level == ERROR else 'Warning'}: {issue.message}",
-                )
-                tree.addTopLevelItem(item)
-            header = tree.header()
-            header.setStretchLastSection(False)
-            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-            header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-            tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-            # As tall as its rows (up to 10), so one warning isn't lost in an empty list.
-            row = tree.sizeHintForRow(0) if tree.topLevelItemCount() else 24
-            rows = min(len(issues), 10)
-            tree.setFixedHeight(header.sizeHint().height() + row * rows + 2 * tree.frameWidth() + 4)
-            tree.itemDoubleClicked.connect(lambda item, _c: self._go(item.text(1)))
-            layout.addSpacing(8)
-            layout.addWidget(tree, 1)
-
-        buttons = QDialogButtonBox()
-        close = buttons.addButton(QDialogButtonBox.StandardButton.Close)
-        close.setAutoDefault(False)
-        close.clicked.connect(self.reject)
-        if can_export and not errors:
-            export = buttons.addButton("Export EPUB…", QDialogButtonBox.ButtonRole.AcceptRole)
-            export.setDefault(True)
-            export.clicked.connect(self._export)
-        layout.addSpacing(8)
-        layout.addWidget(buttons)
-
-    def _go(self, where: str) -> None:
-        if where:
-            self.go_to_chapter.emit(where)
-            self.accept()
-
-    def _export(self) -> None:
-        self.accept()
-        self.export_requested.emit()
 
 
 def third_party_text() -> str:

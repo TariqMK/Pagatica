@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "screenshots"
-SIZE = (1120, 720)
+SIZE = (1280, 800)
 SCALE = 2
 
 CHAPTERS = {
@@ -129,10 +129,9 @@ def main() -> int:
 
     from pagatica import update_check
     from pagatica.book import Book, import_chapter
-    from pagatica.check import check_book
     from pagatica.settings import Settings, SettingsStore
-    from pagatica.ui.dialogs import CheckReportDialog
     from pagatica.ui.main_window import MainWindow
+    from pagatica.ui.workers import CheckWorker
 
     label = args.version or newest_tag()
     if label:  # Only inside this script: the source keeps its development version.
@@ -162,25 +161,29 @@ def main() -> int:
             Qt.ColorScheme.Light if scheme == "light" else Qt.ColorScheme.Dark
         )
         window = MainWindow(SettingsStore(None), Settings())
-        window.setUnifiedTitleAndToolBarOnMac(False)  # Draw the toolbar as part of the window
         window.resize(*SIZE)
         window.load_book(sample(), None)
         window.setWindowModified(False)
         window.show()
         window.select_chapter(window.book.chapters[1].id)
+        window.set_stage("write")
         app.processEvents()
-        render(window, OUT / f"editor-{scheme}.png")
+        render(window, OUT / f"write-{scheme}.png")
 
-        window.show_details()
+        window.reader.set_device("phone")
+        window.set_stage("design")
         app.processEvents()
-        render(window, OUT / f"details-{scheme}.png")
+        render(window, OUT / f"design-{scheme}.png")
+        window.reader.set_device("ereader")
 
-        report = CheckReportDialog(check_book(window.book), window)
-        report.adjustSize()
-        report.show()
+        window.on_check_finished(CheckWorker(window.book).work())  # The check, without a thread
+        window.set_stage("check")
         app.processEvents()
-        render(report, OUT / f"check-{scheme}.png")
-        report.close()
+        render(window, OUT / f"check-{scheme}.png")
+
+        window.set_stage("publish")
+        app.processEvents()
+        render(window, OUT / f"publish-{scheme}.png")
         window.setWindowModified(False)
         window.close()
         window.deleteLater()

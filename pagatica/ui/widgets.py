@@ -1,11 +1,11 @@
-"""Pagatica's own widgets: the bound-book cover, chapter rows, the editor and the page preview."""
+"""Pagatica's own widgets: the bound-book cover, the editor and the page preview."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -13,7 +13,6 @@ from PySide6.QtGui import (
     QImageReader,
     QPainter,
     QPainterPath,
-    QPalette,
     QPixmap,
     QSyntaxHighlighter,
     QTextCharFormat,
@@ -22,9 +21,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QFrame,
     QPlainTextEdit,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
     QTextBrowser,
     QWidget,
 )
@@ -40,9 +36,15 @@ class CoverView(QWidget):
 
     clicked = Signal()
 
-    def __init__(self, width: int, height: int, parent=None, clickable: bool = False):
+    def __init__(
+        self, width: int, height: int, parent=None, clickable: bool = False, pages: bool = False
+    ):
         super().__init__(parent)
-        self.setFixedSize(width + 4, height + 6)  # Room for the shadow
+        self._pages = pages  # Draw the page block behind the cover, for a large book
+        self._edge = max(4, round(width * 0.05)) if pages else 0
+        pad = max(4, round(width * 0.12)) if pages else 4
+        self.setFixedSize(width + 4 + self._edge + pad, height + 6 + pad)  # Room for the shadow
+        self._pad = pad if pages else 0
         self._book_size = QSize(width, height)
         self._pixmap: QPixmap | None = None
         self._title = ""
@@ -78,18 +80,35 @@ class CoverView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self._book_size.width(), self._book_size.height()
-        book = QRectF(1, 1, w, h)
+        off = self._pad / 2
+        book = QRectF(1 + off, 1 + off / 2, w, h)
         path = QPainterPath()
         path.addRoundedRect(book, 3, 3)
 
-        # Soft neutral shadow under the book
+        # Soft neutral shadow under the book; wider and softer for a large book
         shadow = QColor(0, 0, 0, 40 if not theme.is_dark() else 90)
-        for i, alpha in ((3, 0.35), (2, 0.6), (1, 1.0)):
+        layers = ((3, 0.35), (2, 0.6), (1, 1.0))
+        if self._pages:
+            layers = ((10, 0.12), (7, 0.2), (4, 0.35), (2, 0.6), (1, 1.0))
+        for i, alpha in layers:
             c = QColor(shadow)
             c.setAlphaF(shadow.alphaF() * alpha)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(c)
-            p.drawRoundedRect(book.translated(i * 0.6, i), 3, 3)
+            p.drawRoundedRect(book.adjusted(0, 0, self._edge, 0).translated(i * 0.6, i), 3, 3)
+
+        if self._pages:  # The page block shows past the fore-edge of the cover
+            block = book.adjusted(4, 3, self._edge, -3)
+            paper = QColor("#f3eee3") if not theme.is_dark() else QColor("#d9d3c6")
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(paper)
+            p.drawRoundedRect(block, 2, 2)
+            line = QColor(0, 0, 0, 34)
+            p.setPen(line)
+            x = book.right() + 1.5
+            while x < block.right() - 0.5:
+                p.drawLine(QPointF(x, block.top() + 1), QPointF(x, block.bottom() - 1))
+                x += 1.5
 
         p.save()
         p.setClipPath(path)
@@ -97,13 +116,17 @@ class CoverView(QWidget):
             pm = self._pixmap
             scale = max(w / pm.width(), h / pm.height())
             sw, sh = pm.width() * scale, pm.height() * scale
-            p.drawPixmap(QRectF(1 + (w - sw) / 2, 1 + (h - sh) / 2, sw, sh), pm, QRectF(pm.rect()))
+            p.drawPixmap(
+                QRectF(book.left() + (w - sw) / 2, book.top() + (h - sh) / 2, sw, sh),
+                pm,
+                QRectF(pm.rect()),
+            )
         else:
             self._paint_typeset(p, book)
         # Spine: a darker band with a thin highlight where the cover hinges.
         spine = max(3.0, w * 0.06)
-        p.fillRect(QRectF(1, 1, spine, h), QColor(0, 0, 0, 46))
-        p.fillRect(QRectF(1 + spine, 1, 1, h), QColor(255, 255, 255, 60))
+        p.fillRect(QRectF(book.left(), book.top(), spine, h), QColor(0, 0, 0, 46))
+        p.fillRect(QRectF(book.left() + spine, book.top(), 1, h), QColor(255, 255, 255, 60))
         p.restore()
         edge = QColor(0, 0, 0, 40)
         p.setPen(edge)
@@ -136,61 +159,6 @@ class CoverView(QWidget):
                 flags,
                 self._author,
             )
-
-
-class ChapterDelegate(QStyledItemDelegate):
-    """A chapter row: number in a fixed column, title, and the word count right-aligned."""
-
-    ROW_HEIGHT = 32
-
-    def sizeHint(self, option, index):
-        return QSize(option.rect.width(), self.ROW_HEIGHT)
-
-    def paint(self, p: QPainter, option: QStyleOptionViewItem, index):
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        title, opt.text = opt.text, ""
-        style = opt.widget.style() if opt.widget else None
-        if style:
-            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, p, opt.widget)
-        selected = bool(opt.state & QStyle.StateFlag.State_Selected)
-        active = bool(opt.state & QStyle.StateFlag.State_Active)
-        group = QPalette.ColorGroup.Active if active else QPalette.ColorGroup.Inactive
-        if selected:
-            main = opt.palette.color(group, QPalette.ColorRole.HighlightedText)
-            muted = QColor(main)
-            muted.setAlphaF(0.75)
-        else:
-            main = opt.palette.color(group, QPalette.ColorRole.Text)
-            muted = theme.secondary_text()
-        r = opt.rect.adjusted(8, 0, -10, 0)
-        mono = theme.mono_font()
-        mono.setPointSizeF(max(9.0, opt.font.pointSizeF() - 2))
-        p.save()
-        p.setFont(mono)
-        p.setPen(muted)
-        number_w = 24
-        p.drawText(
-            QRect(r.left(), r.top(), number_w, r.height()),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-            f"{index.row() + 1}",
-        )
-        words = index.data(CHAPTER_WORDS) or 0
-        words_text = f"{words:,}"
-        words_w = p.fontMetrics().horizontalAdvance(words_text)
-        p.drawText(
-            QRect(r.right() - words_w, r.top(), words_w, r.height()),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
-            words_text,
-        )
-        p.setFont(opt.font)
-        p.setPen(main)
-        title_rect = QRect(
-            r.left() + number_w, r.top(), r.width() - number_w - words_w - 12, r.height()
-        )
-        elided = p.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, title_rect.width())
-        p.drawText(title_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
-        p.restore()
 
 
 class MarkdownHighlighter(QSyntaxHighlighter):
