@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -45,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, app_log, update_check
+from .. import APP_NAME, app_log, formatting, update_check
 from ..book import (
     IMPORT_SUFFIXES,
     MARKDOWN,
@@ -265,7 +266,7 @@ class MainWindow(QMainWindow):
         self.remove_action = a("Remove Chapter", self.remove_chapter, "Ctrl+Backspace")
         self.up_action = a("Move Chapter Up", lambda: self.move_chapter(-1), "Ctrl+Alt+Up")
         self.down_action = a("Move Chapter Down", lambda: self.move_chapter(1), "Ctrl+Alt+Down")
-        self.details_action = a("Book Details", self.show_details, "Ctrl+I")
+        self.details_action = a("Book Details", self.show_details, "Ctrl+Shift+D")
         self.check_action = a(
             "Check Book",
             self.check,
@@ -303,6 +304,8 @@ class MainWindow(QMainWindow):
             self.font_group.addAction(act)
             self.font_actions[key] = act
 
+        self._build_format_actions()
+
         self.logs_action = a("View Logs", self.view_logs)
         self.logs_action.setToolTip(f"Show the log file in {file_manager_name()}")
         self.report_action = a("Report a Problem…", self.report_problem)
@@ -310,6 +313,57 @@ class MainWindow(QMainWindow):
         self.licences_action = a("Licences", self.show_licences)
         self.about_action = a(f"About {APP_NAME}", self.show_about)
         self.about_action.setMenuRole(QAction.MenuRole.AboutRole)
+
+    def _build_format_actions(self):
+        """Buttons and shortcuts that write Markdown into the chapter for you."""
+        a = self._action
+        F = formatting
+        self.bold_action = a(
+            "Bold", lambda: self.format_text(F.toggle_emphasis, F.BOLD), "Ctrl+B", "bold"
+        )
+        self.italic_action = a(
+            "Italic", lambda: self.format_text(F.toggle_emphasis, F.ITALIC), "Ctrl+I", "italic"
+        )
+        self.heading_actions: list[QAction] = []
+        for level, name in enumerate(["Body Text", "Heading 1", "Heading 2", "Heading 3"]):
+            act = a(name, lambda _c=False, lv=level: self.format_text(F.set_heading, lv))
+            act.setShortcut(QKeySequence(f"Ctrl+Alt+{level}"))
+            act.setCheckable(True)
+            self.heading_actions.append(act)
+        self.quote_action = a("Quote", lambda: self.format_text(F.toggle_quote), None, "text-quote")
+        self.bullets_action = a(
+            "Bulleted List",
+            lambda: self.format_text(F.toggle_list, False),
+            "Ctrl+Shift+8",
+            "list",
+        )
+        self.numbers_action = a(
+            "Numbered List",
+            lambda: self.format_text(F.toggle_list, True),
+            "Ctrl+Shift+7",
+            "list-ordered",
+        )
+        self.break_action = a(
+            "Scene Break",
+            lambda: self.format_text(F.insert_scene_break),
+            "Ctrl+Shift+Return",
+            "separator-horizontal",
+        )
+        self.link_action = a("Link…", self.insert_link, "Ctrl+K", "link")
+        self.format_actions = [
+            self.bold_action,
+            self.italic_action,
+            *self.heading_actions,
+            self.quote_action,
+            self.bullets_action,
+            self.numbers_action,
+            self.break_action,
+            self.link_action,
+        ]
+        for act in self.format_actions:
+            tip = act.text().rstrip("…")
+            keys = act.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+            act.setToolTip(f"{tip} ({keys})" if keys else tip)
 
     def _build_menus(self):
         bar = self.menuBar()
@@ -326,6 +380,15 @@ class MainWindow(QMainWindow):
 
         edit = bar.addMenu("&Edit")
         edit.addActions([self.undo_action, self.redo_action])
+
+        fmt = bar.addMenu("F&ormat")
+        fmt.addActions([self.bold_action, self.italic_action])
+        fmt.addSeparator()
+        fmt.addActions(self.heading_actions)
+        fmt.addSeparator()
+        fmt.addActions([self.quote_action, self.bullets_action, self.numbers_action])
+        fmt.addSeparator()
+        fmt.addActions([self.break_action, self.link_action])
 
         book = bar.addMenu("&Book")
         book.addActions([self.details_action, self.add_action, self.remove_action])
@@ -617,13 +680,19 @@ class MainWindow(QMainWindow):
         self.title_row.addWidget(self.chapter_title)
         layout.addLayout(self.title_row)
 
+        self.format_bar = self._build_format_bar()
+        self.format_row = QHBoxLayout()
+        self.format_row.setContentsMargins(24, 4, 24, 0)
+        self.format_row.addWidget(self.format_bar)
+        self.format_row.addStretch()
+        layout.addLayout(self.format_row)
+
         self.editor = ChapterEditor()
         self.editor.setAccessibleName("Chapter text")
         self.highlighter = MarkdownHighlighter(self.editor.document())
-        self.editor.column_changed.connect(
-            lambda side: self.title_row.setContentsMargins(side, 28, side, 4)
-        )
+        self.editor.column_changed.connect(self.on_column_changed)
         self.editor.textChanged.connect(self.on_text_changed)
+        self.editor.cursorPositionChanged.connect(self.refresh_heading_button)
         layout.addWidget(self.editor, 1)
 
         footer = QFrame(objectName="editorFooter")
@@ -641,6 +710,36 @@ class MainWindow(QMainWindow):
         row.addWidget(self.words_label)
         layout.addWidget(footer)
         return page
+
+    def _build_format_bar(self) -> QToolBar:
+        bar = QToolBar("Format", objectName="formatBar")
+        bar.setIconSize(QSize(16, 16))
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        bar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        self.heading_button = QToolButton(objectName="headingButton")
+        self.heading_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.heading_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.heading_button.setToolTip("Heading or body text for this paragraph")
+        self.heading_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        heading_menu = QMenu(self.heading_button)
+        heading_menu.addActions(self.heading_actions)
+        self.heading_button.setMenu(heading_menu)
+        self.heading_button.setText("Body Text")
+        widest = max(
+            self.heading_button.fontMetrics().horizontalAdvance(x.text())
+            for x in self.heading_actions
+        )
+        self.heading_button.setMinimumWidth(widest + 44)
+        bar.addWidget(self.heading_button)
+        bar.addSeparator()
+        bar.addActions([self.bold_action, self.italic_action])
+        bar.addSeparator()
+        bar.addActions([self.quote_action, self.bullets_action, self.numbers_action])
+        bar.addSeparator()
+        bar.addActions([self.break_action, self.link_action])
+        return bar
 
     def _build_empty(self) -> QWidget:
         page = QWidget(objectName="emptyPage")
@@ -693,6 +792,14 @@ class MainWindow(QMainWindow):
             #mainSplitter::handle {{ background: {line}; }}
             #editorPage, #detailsPage, #emptyPage, #chapterTitle, #detailsScroll {{
                 background: palette(base); }}
+            #formatBar {{ background: transparent; border: none; spacing: 2px; }}
+            #formatBar QToolButton {{ border: 1px solid transparent; border-radius: 5px;
+                                      padding: 3px; }}
+            #formatBar QToolButton:hover {{ background: {hover}; }}
+            #formatBar QToolButton:pressed {{ background: {selected}; }}
+            #formatBar QToolButton:disabled {{ background: transparent; }}
+            #headingButton {{ padding: 3px 6px; }}
+            #headingButton::menu-indicator {{ image: none; width: 0; }}
             #editorFooter {{ background: palette(base); border-top: 1px solid {line}; }}
             #chapterList {{ background: transparent; }}
             #metaLabel, #secondaryLabel {{ color: {secondary}; }}
@@ -708,6 +815,7 @@ class MainWindow(QMainWindow):
             #versionButton[newer="true"] {{ color: palette(highlight); }}
         """)
         for action in (
+            *[act for act in self.format_actions if act.data()],
             self.add_action,
             self.import_action,
             self.check_action,
@@ -717,6 +825,7 @@ class MainWindow(QMainWindow):
             action.setIcon(theme.icon(action.data()))
         self.style_button.setIcon(theme.icon("type"))
         self.font_button.setIcon(theme.icon("baseline"))
+        self.heading_button.setIcon(theme.icon("heading", size=16))
         self.highlighter.rehighlight()
         self.header.cover.update()
         self.big_cover.update()
@@ -794,6 +903,7 @@ class MainWindow(QMainWindow):
         self.highlighter.enabled = ch.format == MARKDOWN
         self.highlighter.rehighlight()
         self._loading = False
+        self.refresh_format_actions()
         self.stack.setCurrentWidget(self.editor_page)
         self.header.set_selected(False)
         self.refresh_counts()
@@ -822,6 +932,7 @@ class MainWindow(QMainWindow):
         has = self.current_id is not None
         idx = self.current_index()
         self.remove_action.setEnabled(has)
+        self.refresh_format_actions()
         self.up_action.setEnabled(has and idx > 0)
         self.down_action.setEnabled(has and 0 <= idx < len(self.book.chapters) - 1)
 
@@ -869,8 +980,78 @@ class MainWindow(QMainWindow):
             ch.format = new
             self.highlighter.enabled = new == MARKDOWN
             self.highlighter.rehighlight()
+            self.refresh_format_actions()
             self.set_dirty()
             self.refresh_preview()
+
+    # ---- Formatting -------------------------------------------------------------------------
+
+    def on_column_changed(self, side: int):
+        self.title_row.setContentsMargins(side, 28, side, 4)
+        self.format_row.setContentsMargins(side - 4, 4, side, 0)
+
+    def refresh_format_actions(self):
+        """Formatting writes Markdown, so it is only on for a Markdown chapter that is open."""
+        ch = self.chapter(self.current_id)
+        on = bool(ch) and ch.format == MARKDOWN
+        for act in self.format_actions:
+            act.setEnabled(on)
+        self.heading_button.setEnabled(on)
+        self.format_bar.setToolTip("" if on else "Formatting is for Markdown chapters")
+        self.refresh_heading_button()
+
+    def refresh_heading_button(self):
+        level = formatting.heading_level(self.editor.textCursor().block().text())
+        level = min(level, len(self.heading_actions) - 1)
+        for i, act in enumerate(self.heading_actions):
+            act.setChecked(i == level)
+        self.heading_button.setText(self.heading_actions[level].text())
+
+    def _selection(self) -> tuple[str, int, int]:
+        """The chapter text and the selection, as Python string positions."""
+        text = self.editor.toPlainText()
+        cur = self.editor.textCursor()
+        return text, _py_index(text, cur.selectionStart()), _py_index(text, cur.selectionEnd())
+
+    def format_text(self, fn, *args):
+        ch = self.chapter(self.current_id)
+        if not ch or ch.format != MARKDOWN:
+            return
+        text, start, end = self._selection()
+        self._apply_edit(text, fn(text, start, end, *args))
+
+    def insert_link(self):
+        ch = self.chapter(self.current_id)
+        if not ch or ch.format != MARKDOWN:
+            return
+        text, start, end = self._selection()
+        url, ok = QInputDialog.getText(self, "Insert Link", "Web address:", text="https://")
+        if ok and url.strip() not in ("", "https://", "http://"):
+            self._apply_edit(text, formatting.insert_link(text, start, end, url))
+        self.editor.setFocus()
+
+    def _apply_edit(self, old: str, edit: formatting.Edit):
+        """Replaces only the part that changed, as one step for the editor's undo."""
+        new = edit.text
+        lead = 0
+        limit = min(len(old), len(new))
+        while lead < limit and old[lead] == new[lead]:
+            lead += 1
+        trail = 0
+        while trail < limit - lead and old[-1 - trail] == new[-1 - trail]:
+            trail += 1
+        cur = self.editor.textCursor()
+        cur.beginEditBlock()
+        if old != new:
+            cur.setPosition(_qt_pos(old, lead))
+            cur.setPosition(_qt_pos(old, len(old) - trail), cur.MoveMode.KeepAnchor)
+            cur.insertText(new[lead : len(new) - trail])
+        cur.setPosition(_qt_pos(new, edit.start))
+        cur.setPosition(_qt_pos(new, edit.end), cur.MoveMode.KeepAnchor)
+        cur.endEditBlock()
+        self.editor.setTextCursor(cur)
+        self.editor.setFocus()
+        self.refresh_heading_button()
 
     def on_details_edited(self, *_):
         if self._loading:
@@ -1462,6 +1643,15 @@ class MainWindow(QMainWindow):
         self.store.save(s)
         log.info("Window closed")
         event.accept()
+
+
+def _py_index(text: str, pos: int) -> int:
+    """Qt counts text in UTF-16 units; Python counts characters. They differ for emoji."""
+    return len(text.encode("utf-16-le")[: pos * 2].decode("utf-16-le", "ignore"))
+
+
+def _qt_pos(text: str, index: int) -> int:
+    return len(text[:index].encode("utf-16-le")) // 2
 
 
 def _html(text: str) -> str:
