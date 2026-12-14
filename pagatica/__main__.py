@@ -1,0 +1,233 @@
+"""Starts Pagatica. With --self-test it checks a build has everything it needs and exits."""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from pagatica import APP_NAME, __version__
+
+
+def _print(text: str) -> None:
+    """A windowed Windows build has no console, so every print is guarded."""
+    stream = sys.stdout or sys.__stdout__
+    if stream is not None:
+        try:
+            print(text, file=stream, flush=True)
+        except (OSError, ValueError):
+            pass
+
+
+def self_test() -> int:
+    """Builds the main window without showing it and loads everything a build can miss."""
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="pagatica-selftest-") as tmp:
+        tmp_path = Path(tmp)
+        os.environ["PAGATICA_DATA_DIR"] = str(tmp_path / "data")
+        from PySide6.QtGui import QImageReader
+        from PySide6.QtWidgets import QApplication
+
+        from pagatica import paths
+        from pagatica.book import Book, Chapter, import_chapter
+        from pagatica.check import check_epub
+        from pagatica.epub import write_epub
+        from pagatica.settings import Settings, SettingsStore
+
+        app = QApplication.instance() or QApplication([sys.argv[0]])
+        for name in ("pagatica.png", "icons/plus.svg", "icons/file-down.svg", "icons/LICENSE.txt"):
+            if not paths.asset(*name.split("/")).is_file():
+                problems.append(f"Missing bundled file: assets/{name}")
+        formats = {bytes(f).decode() for f in QImageReader.supportedImageFormats()}
+        for fmt in ("png", "jpeg", "svg"):
+            if fmt not in formats:
+                problems.append(f"Qt image plugin missing: {fmt}")
+
+        window = None
+        try:
+            from pagatica.ui import theme
+            from pagatica.ui.main_window import MainWindow
+
+            if theme.icon("plus").isNull():
+                problems.append("Icons can't be drawn (QtSvg)")
+            window = MainWindow(SettingsStore(None), Settings())
+            sample = tmp_path / "01-arrival.md"
+            sample.write_text(
+                "# Arrival\n\nThe boat came in at *dusk*.[^1]\n\n| a | b |\n"
+                "|---|---|\n| 1 | 2 |\n\n[^1]: A note.\n",
+                encoding="utf-8",
+            )
+            chapter = import_chapter(sample)
+            if chapter.title != "Arrival":
+                problems.append("Markdown import read the wrong title")
+            book = Book(title="Self-test", author="Pagatica", chapters=[chapter, Chapter("Two")])
+            window.load_book(book, None)
+            out = tmp_path / "self-test.epub"
+            write_epub(book, out)
+            problems.extend(f"EPUB check: {i.message}" for i in check_epub(out))
+            import truststore  # noqa: F401  (the update check needs it in the build)
+
+            from pagatica.update_check import ssl_context
+
+            ssl_context()
+        except Exception as exc:  # Every failure is reported, none is fatal here
+            problems.append(f"{type(exc).__name__}: {exc}")
+        finally:
+            if window is not None:
+                window.setWindowModified(False)
+                window.close()
+                window.deleteLater()
+            app.processEvents()
+    for p in problems:
+        _print(p)
+    if problems:
+        _print(f"{APP_NAME} self-test failed")
+        return 1
+    _print(f"{APP_NAME} v{__version__}")
+    return 0
+
+
+def _qt_message_handler(mode, context, message):
+    from PySide6.QtCore import QtMsgType
+
+    level = {
+        QtMsgType.QtDebugMsg: logging.DEBUG,
+        QtMsgType.QtInfoMsg: logging.INFO,
+        QtMsgType.QtWarningMsg: logging.WARNING,
+        QtMsgType.QtCriticalMsg: logging.ERROR,
+        QtMsgType.QtFatalMsg: logging.CRITICAL,
+    }.get(mode, logging.WARNING)
+    logging.getLogger("pagatica.qt").log(level, "%s", message)
+
+
+def export_command(project: str, out: str) -> int:
+    """Headless export for scripts: pagatica --export book.pagatica book.epub.
+
+    Exit codes: 0 written and passed every check, 2 written with check problems, 1 not written.
+    """
+    from pagatica.book import ProjectError, load_project
+    from pagatica.check import ERROR, check_book, check_epub
+    from pagatica.epub import ExportError, write_epub
+
+    try:
+        book = load_project(Path(project))
+        problems = [i for i in check_book(book) if i.level == ERROR]
+        if problems:
+            for issue in problems:
+                _print(f"Problem: {issue.message}")
+            return 1
+        result = write_epub(book, Path(out))
+    except (ProjectError, ExportError) as exc:
+        _print(str(exc))
+        return 1
+    issues = check_epub(result.path)
+    for note in result.notes:
+        _print(f"Note: {note}")
+    for issue in issues:
+        _print(f"EPUB check: {issue.message}")
+    _print(f"Exported {result.chapters} chapters, {result.images} pictures, {result.size} bytes")
+    return 2 if issues else 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test()
+    if "--export" in sys.argv:
+        i = sys.argv.index("--export")
+        if len(sys.argv) < i + 3:
+            _print("Usage: pagatica --export <book.pagatica> <out.epub>")
+            return 1
+        return export_command(sys.argv[i + 1], sys.argv[i + 2])
+    if "--version" in sys.argv:
+        _print(f"{APP_NAME} v{__version__}")
+        return 0
+
+    started = time.monotonic()
+    from PySide6.QtCore import qInstallMessageHandler
+    from PySide6.QtWidgets import QApplication
+
+    from pagatica import app_log, paths
+    from pagatica.settings import SettingsStore
+
+    data_dir: Path | None = paths.data_dir()
+    notices: list[str] = []
+    problem = paths.ensure_writable(data_dir)
+    if problem:
+        if paths.is_translocated():
+            notices.append(
+                f"macOS is running {APP_NAME} from a temporary, read-only place, so settings and "
+                f"the log can't be saved. Move {APP_NAME} to the Applications folder (or another "
+                "folder) and open it again."
+            )
+        else:
+            notices.append(
+                f"{APP_NAME} can't write its data folder ({data_dir}): {problem}. Settings and "
+                f"the log won't be saved this session. Move {APP_NAME} to a folder you can write "
+                "to, such as Documents."
+            )
+        data_dir = None
+
+    app_log.setup(data_dir)
+    log = logging.getLogger("pagatica.startup")
+    qInstallMessageHandler(_qt_message_handler)
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setOrganizationName(APP_NAME)
+    if sys.platform.startswith("linux"):
+        app.setStyle("Fusion")
+    screens = app.screens()
+    from PySide6.QtCore import QLocale
+
+    log.info("Language and region: %s", QLocale.system().name())
+    log.info(
+        "Qt %s, style %s, %d screen(s), scale %s",
+        _qt_version(),
+        app.style().name(),
+        len(screens),
+        ", ".join(f"{s.devicePixelRatio():g}" for s in screens),
+    )
+
+    from pagatica.ui import theme
+    from pagatica.ui.main_window import MainWindow
+
+    app.setWindowIcon(theme.app_icon())
+    title_bar_filter = theme.TitleBarFilter(app)
+    app.installEventFilter(title_bar_filter)
+
+    store = SettingsStore(data_dir)
+    settings = store.load()
+    if store.problem:
+        notices.append(store.problem)
+
+    window = MainWindow(store, settings, notices)
+    window.show()
+    for arg in sys.argv[1:]:
+        if arg.endswith(".pagatica") and Path(arg).is_file():
+            window.open_project(Path(arg))
+    log.info("Startup took %.2f s", time.monotonic() - started)
+    try:
+        code = app.exec()
+    finally:
+        # Destroy widgets while QApplication still exists, or Qt crashes at shutdown.
+        window.deleteLater()
+        app.processEvents()
+        del window
+        app_log.end_session()
+    return code
+
+
+def _qt_version() -> str:
+    from PySide6 import QtCore
+    from PySide6 import __version__ as pyside
+
+    return f"{QtCore.qVersion()} (PySide6 {pyside})"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

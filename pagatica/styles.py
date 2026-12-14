@@ -1,0 +1,98 @@
+"""Reading style presets: the EPUB's stylesheet and a matching one for the preview."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Style:
+    key: str
+    name: str
+    summary: str
+    family: str  # "serif" or "sans-serif"
+    size_em: float
+    line_height: float
+    indent: bool  # Book-style first-line indents instead of a gap between paragraphs
+
+
+STYLES: dict[str, Style] = {
+    s.key: s
+    for s in (
+        Style("classic", "Classic", "Serif, indented paragraphs", "serif", 1.0, 1.5, True),
+        Style("modern", "Modern", "Sans serif, spaced paragraphs", "sans-serif", 1.0, 1.6, False),
+        Style("large", "Large print", "Serif, larger type", "serif", 1.25, 1.65, True),
+        Style("compact", "Compact", "Serif, tighter lines", "serif", 0.95, 1.35, True),
+    )
+}
+
+DEFAULT_STYLE = "classic"
+
+
+def get_style(key: str) -> Style:
+    return STYLES.get(key, STYLES[DEFAULT_STYLE])
+
+
+def _paragraphs(style: Style) -> str:
+    if style.indent:
+        return (
+            "p { margin: 0; text-indent: 1.4em; }\n"
+            "h1 + p, h2 + p, h3 + p, hr + p, blockquote + p, p.first, .chapter-title + p "
+            "{ text-indent: 0; }\n"
+        )
+    return "p { margin: 0 0 0.9em 0; text-indent: 0; }\n"
+
+
+def epub_css(key: str) -> str:
+    """The stylesheet written into the book. Readers may override fonts; layout stays."""
+    s = get_style(key)
+    return (
+        '@charset "utf-8";\n'
+        f"body {{ font-family: {s.family}; font-size: {s.size_em}em; "
+        f"line-height: {s.line_height}; margin: 0 5%; }}\n"
+        "h1, h2, h3, h4 { line-height: 1.25; font-weight: normal; "
+        "page-break-after: avoid; break-after: avoid; }\n"
+        "h1 { font-size: 1.6em; margin: 2.5em 0 1.5em 0; text-align: center; }\n"
+        "h2 { font-size: 1.3em; margin: 1.8em 0 0.8em 0; }\n"
+        "h3 { font-size: 1.1em; margin: 1.5em 0 0.6em 0; }\n"
+        + _paragraphs(s)
+        + "blockquote { margin: 1em 1.5em; font-style: italic; }\n"
+        "hr { border: 0; text-align: center; margin: 1.5em 0; }\n"
+        'hr::after { content: "\\2042"; }\n'
+        "img { max-width: 100%; height: auto; }\n"
+        "figure, .image { text-align: center; margin: 1em 0; text-indent: 0; }\n"
+        "pre, code { font-family: monospace; font-size: 0.9em; }\n"
+        "pre { white-space: pre-wrap; margin: 1em 0; }\n"
+        "table { border-collapse: collapse; margin: 1em 0; }\n"
+        "th, td { border: 1px solid #999; padding: 0.2em 0.5em; }\n"
+        "ul, ol { margin: 0.5em 0 0.9em 1.2em; padding: 0; }\n"
+        ".footnote { font-size: 0.85em; }\n"
+        "section.cover { text-align: center; margin: 0; padding: 0; }\n"
+        "section.cover img { max-height: 100%; }\n"
+    )
+
+
+def preview_css(key: str, body_family: str, base_px: float) -> str:
+    """A stylesheet for Qt's rich text preview, which supports a subset of CSS."""
+    s = get_style(key)
+    size = base_px * s.size_em
+    # Qt applies a percentage to its own line spacing (about 1.2 x the font size), not the size.
+    lh = int(s.line_height / 1.2 * 100)
+    p_rule = (
+        f"p {{ margin: 0; text-indent: {size * 1.4:.0f}px; line-height: {lh}%; }}"
+        if s.indent
+        else f"p {{ margin: 0 0 {size * 0.9:.0f}px 0; line-height: {lh}%; }}"
+    )
+    return (
+        f"body {{ font-family: '{body_family}'; font-size: {size:.1f}px; }}\n"
+        f"h1 {{ font-size: {size * 1.6:.0f}px; font-weight: normal; text-align: center; "
+        f"margin-top: {size * 1.5:.0f}px; margin-bottom: {size * 1.5:.0f}px; }}\n"
+        f"h2 {{ font-size: {size * 1.3:.0f}px; font-weight: normal; margin-top: {size:.0f}px; }}\n"
+        f"h3 {{ font-size: {size * 1.1:.0f}px; font-weight: normal; }}\n"
+        f"{p_rule}\n"
+        "p.first { text-indent: 0; }\n"
+        f"li {{ line-height: {lh}%; }}\n"
+        f"blockquote {{ font-style: italic; margin-left: {size * 1.5:.0f}px; }}\n"
+        "pre, code { font-family: monospace; }\n"
+        "hr.scene { margin: 12px 0; }\n"
+    )
