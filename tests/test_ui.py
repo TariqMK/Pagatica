@@ -303,3 +303,10 @@ def test_window_starts_with_focus_in_the_editor_not_the_version_button(window, q
     window.set_stage("check")
     qapp.processEvents()
     assert window.focusWidget() is not window.version_button
+
+
+def test_remember_folder_for_a_file_not_yet_written(window, tmp_path):
+    window.remember_folder(tmp_path / "book.epub")
+    assert window.start_folder() == str(tmp_path)
+    window.remember_folder(tmp_path)
+    assert window.start_folder() == str(tmp_path)

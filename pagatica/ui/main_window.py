@@ -1730,7 +1730,8 @@ class MainWindow(QMainWindow):
         return folder if folder and Path(folder).is_dir() else str(Path.home())
 
     def remember_folder(self, path: Path):
-        self.settings.last_folder = str(path.parent if path.is_file() else path)
+        # The path may name a file that isn't written yet (Export remembers before it writes).
+        self.settings.last_folder = str(path if path.is_dir() else path.parent)
 
     def import_dialog(self):
         names, _ = QFileDialog.getOpenFileNames(
