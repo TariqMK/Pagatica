@@ -120,7 +120,6 @@ def main() -> int:
     os.environ["PAGATICA_DATA_DIR"] = str(tmp / "data")  # No real settings or history load
     sys.path.insert(0, str(ROOT))
 
-    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
     app = QApplication(sys.argv[:1])
@@ -157,10 +156,8 @@ def main() -> int:
 
     OUT.mkdir(parents=True, exist_ok=True)
     for scheme in ("light", "dark"):
-        app.styleHints().setColorScheme(
-            Qt.ColorScheme.Light if scheme == "light" else Qt.ColorScheme.Dark
-        )
-        window = MainWindow(SettingsStore(None), Settings())
+        # The window applies View > Appearance when it opens, so set the scheme there.
+        window = MainWindow(SettingsStore(None), Settings(appearance=scheme))
         window.resize(*SIZE)
         window.load_book(sample(), None)
         window.setWindowModified(False)

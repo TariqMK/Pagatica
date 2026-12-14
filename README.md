@@ -19,7 +19,7 @@ The window has four stages: **Write**, **Design**, **Check** and **Publish**. Se
 
 ### Write or import each chapter
 
-Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it.
+Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it. **New chapter** and **Import files** follow the last chapter.
 
 ### Format without typing Markdown
 
@@ -125,7 +125,7 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 ### Make a book
 
 1. In **Write**, select **File > Import Chapters…**, then choose one or more Markdown or text files. You can also drop the files on the window.
-2. To write a chapter in the app, select the **+** page after the chapters, or **Book > New Chapter**.
+2. To write a chapter in the app, select **New chapter** after the last chapter, or **Book > New Chapter**.
 3. Select **Design**. Select a reading style and a font.
 4. Select **Check**. Fix any problems in the report. Each problem has a button that takes you to the fix.
 5. Select **Publish**. Enter the title and the author.
@@ -185,6 +185,10 @@ Text files have no formatting. A blank line starts a new paragraph, and `* * *` 
 ### Undo a change to the chapter list
 
 Select **Edit > Undo** to bring back a removed chapter or put a moved chapter back. Undo inside the editor works on the text as normal.
+
+### Choose light or dark
+
+Select **View > Appearance**, then select **Match System**, **Light** or **Dark**. Pagatica remembers the choice. **Match System** is the default.
 
 ### Check for updates
 
