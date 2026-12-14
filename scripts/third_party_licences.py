@@ -56,6 +56,17 @@ def qt_section() -> str:
     )
 
 
+def fonts_section() -> str:
+    """The SIL Open Font License of each bundled book font."""
+    folder = ROOT / "pagatica" / "assets" / "fonts"
+    parts = []
+    for ofl in sorted(folder.glob("*/OFL.txt")):
+        parts.append(f"Font: {ofl.parent.name}\n\n" + ofl.read_text(encoding="utf-8-sig").strip())
+    if not parts:
+        raise SystemExit("No font licences found in pagatica/assets/fonts")
+    return "Book fonts (SIL Open Font License 1.1)\n\n" + f"\n\n{'-' * 78}\n\n".join(parts)
+
+
 def main() -> int:
     lucide = (ROOT / "pagatica" / "assets" / "icons" / "LICENSE.txt").read_text(encoding="utf-8")
     sections = [
@@ -64,6 +75,7 @@ def main() -> int:
         *(package_section(p) for p in PACKAGES),
         python_section(),
         "Lucide icons (ISC License)\n\n" + lucide.strip(),
+        fonts_section(),
     ]
     OUT.write_text(f"\n\n{RULE}\n\n".join(sections) + "\n", encoding="utf-8")
     print(f"Wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size:,} bytes)")

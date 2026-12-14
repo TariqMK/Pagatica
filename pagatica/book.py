@@ -54,6 +54,7 @@ class Book:
     description: str = ""
     cover: Path | None = None
     style: str = "classic"
+    font: str = ""  # A key from fonts.FONTS; empty means the reader's default
     identifier: str = field(default_factory=new_identifier)
     chapters: list[Chapter] = field(default_factory=list)
 
@@ -176,6 +177,7 @@ def to_project_dict(book: Book, project_path: Path) -> dict:
             "description": book.description,
             "cover": _rel(book.cover, root),
             "style": book.style,
+            "font": book.font,
             "identifier": book.identifier,
         },
         "chapters": [
@@ -217,6 +219,7 @@ def from_project_dict(data: object, project_path: Path) -> Book:
         description=text(meta, "description"),
         cover=_abs(text(meta, "cover") or None, root),
         style=text(meta, "style", "classic") or "classic",
+        font=text(meta, "font"),
         identifier=text(meta, "identifier") or new_identifier(),
     )
     for item in chapters_data:

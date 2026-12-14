@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
+    QFontMetricsF,
     QGuiApplication,
     QIcon,
     QPainter,
@@ -19,6 +20,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from ..fonts import VARIANTS, get_font
 from ..paths import asset
 
 SERIF_FAMILIES = [
@@ -53,6 +55,31 @@ def serif_family() -> str:
 
 def sans_family() -> str:
     return first_family(SANS_FAMILIES, "sans-serif")
+
+
+@cache
+def book_font_family(key: str) -> str | None:
+    """Loads a bundled book font into Qt for the preview. Returns its family name."""
+    font = get_font(key)
+    if not font:
+        return None
+    family = None
+    for variant in VARIANTS:
+        try:
+            font_id = QFontDatabase.addApplicationFont(str(font.file(variant)))
+        except FileNotFoundError:
+            continue
+        names = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+        if variant == "Regular" and names:
+            family = names[0]
+    return family
+
+
+def line_spacing(family: str) -> float:
+    """The family's own line spacing as a multiple of its size."""
+    font = QFont(family)
+    font.setPixelSize(100)
+    return QFontMetricsF(font).lineSpacing() / 100
 
 
 def mono_font(point_size: float | None = None) -> QFont:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fonts import BookFont
+
 
 @dataclass(frozen=True)
 class Style:
@@ -43,12 +45,13 @@ def _paragraphs(style: Style) -> str:
     return "p { margin: 0 0 0.9em 0; text-indent: 0; }\n"
 
 
-def epub_css(key: str) -> str:
+def epub_css(key: str, font: BookFont | None = None) -> str:
     """The stylesheet written into the book. Readers may override fonts; layout stays."""
     s = get_style(key)
+    family = f'"{font.name}", {font.generic}' if font else s.family
     return (
         '@charset "utf-8";\n'
-        f"body {{ font-family: {s.family}; font-size: {s.size_em}em; "
+        f"body {{ font-family: {family}; font-size: {s.size_em}em; "
         f"line-height: {s.line_height}; margin: 0 5%; }}\n"
         "h1, h2, h3, h4 { line-height: 1.25; font-weight: normal; "
         "page-break-after: avoid; break-after: avoid; }\n"
@@ -72,12 +75,15 @@ def epub_css(key: str) -> str:
     )
 
 
-def preview_css(key: str, body_family: str, base_px: float) -> str:
-    """A stylesheet for Qt's rich text preview, which supports a subset of CSS."""
+def preview_css(key: str, body_family: str, base_px: float, line_spacing: float = 1.2) -> str:
+    """A stylesheet for Qt's rich text preview, which supports a subset of CSS.
+
+    Qt applies a percentage to the font's own line spacing, not to its size. line_spacing is
+    that spacing as a multiple of the size: about 1.2 for system fonts, more for some book fonts.
+    """
     s = get_style(key)
     size = base_px * s.size_em
-    # Qt applies a percentage to its own line spacing (about 1.2 x the font size), not the size.
-    lh = int(s.line_height / 1.2 * 100)
+    lh = int(s.line_height / line_spacing * 100)
     p_rule = (
         f"p {{ margin: 0; text-indent: {size * 1.4:.0f}px; line-height: {lh}%; }}"
         if s.indent

@@ -78,7 +78,7 @@ def png(path, width, height, rgb=(30, 60, 80)):
     )
 
 
-def project(path, chapters, language="en-GB", cover="cover.png"):
+def project(path, chapters, language="en-GB", cover="cover.png", font=""):
     data = {
         "format": "pagatica-project",
         "version": 1,
@@ -90,6 +90,7 @@ def project(path, chapters, language="en-GB", cover="cover.png"):
             "description": "A made-up test book.",
             "cover": cover,
             "style": "classic",
+            "font": font,
             "identifier": "urn:uuid:00000000-0000-4000-8000-000000000001",
         },
         "chapters": chapters,
@@ -222,6 +223,21 @@ if (work / "rtl.epub").is_file():
         )
 else:
     check("Urdu book reads right to left", False, f"exit {code}")
+
+fonted = work / "font.pagatica"
+project(fonted, chapters, font="opendyslexic")
+code, _ = run(app, "--export", str(fonted), str(work / "font.epub"))
+if (work / "font.epub").is_file():
+    with zipfile.ZipFile(work / "font.epub") as zf:
+        names = zf.namelist()
+        css = zf.read("OEBPS/style.css").decode()
+    check(
+        "Chosen font is embedded from the bundled files",
+        "OEBPS/fonts/opendyslexic-Regular.otf" in names and '"OpenDyslexic"' in css,
+        f"exit {code}",
+    )
+else:
+    check("Chosen font is embedded from the bundled files", False, f"exit {code}")
 # ----------------------------------------------------------
 
 print(f"RESULT: {'FAIL' if failures else 'PASS'} ({len(failures)} failed)")

@@ -63,6 +63,7 @@ from ..book import (
 from ..check import ERROR, check_book, image_size
 from ..convert import chapter_body
 from ..feedback import report_url
+from ..fonts import DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY, FONTS, get_font
 from ..paths import file_manager_name
 from ..settings import Settings, SettingsStore, add_recent
 from ..styles import STYLES, get_style, preview_css
@@ -290,6 +291,18 @@ class MainWindow(QMainWindow):
             self.style_group.addAction(act)
             self.style_actions[key] = act
 
+        self.font_group = QActionGroup(self)
+        self.font_actions: dict[str, QAction] = {}
+        font_choices = [(DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY)] + [
+            (key, f.name, f.summary) for key, f in FONTS.items()
+        ]
+        for key, name, summary in font_choices:
+            act = QAction(name, self, checkable=True)
+            act.setToolTip(summary)
+            act.triggered.connect(lambda _c=False, k=key: self.set_font(k))
+            self.font_group.addAction(act)
+            self.font_actions[key] = act
+
         self.logs_action = a("View Logs", self.view_logs)
         self.logs_action.setToolTip(f"Show the log file in {file_manager_name()}")
         self.report_action = a("Report a Problem…", self.report_problem)
@@ -321,6 +334,8 @@ class MainWindow(QMainWindow):
         book.addSeparator()
         style_menu = book.addMenu("Reading Style")
         style_menu.addActions(list(self.style_actions.values()))
+        font_menu = book.addMenu("Font")
+        font_menu.addActions(self._font_menu_actions())
         book.addSeparator()
         book.addActions([self.check_action, self.export_action])
 
@@ -355,6 +370,15 @@ class MainWindow(QMainWindow):
         style_menu.addActions(list(self.style_actions.values()))
         self.style_button.setMenu(style_menu)
         tb.addWidget(self.style_button)
+
+        self.font_button = QToolButton()
+        self.font_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.font_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.font_button.setToolTip("Font of the book, embedded in the EPUB")
+        font_menu = QMenu(self.font_button)
+        font_menu.addActions(self._font_menu_actions())
+        self.font_button.setMenu(font_menu)
+        tb.addWidget(self.font_button)
         tb.addAction(self.check_action)
         tb.addAction(self.preview_action)
         tb.addSeparator()
@@ -546,7 +570,19 @@ class MainWindow(QMainWindow):
         form.addRow("Publisher", self.publisher_edit)
         form.addRow("Description", self.description_edit)
         form.addRow("Reading style", self.style_combo)
-        for combo in (self.language_combo, self.style_combo):
+        self.font_combo = QComboBox()
+        for act_key, act in self.font_actions.items():
+            self.font_combo.addItem(act.text(), act_key)
+            self.font_combo.setItemData(
+                self.font_combo.count() - 1, act.toolTip(), Qt.ItemDataRole.ToolTipRole
+            )
+            if act_key == DEFAULT_FONT:
+                self.font_combo.insertSeparator(self.font_combo.count())
+        form.addRow("Font", self.font_combo)
+        self.font_combo.setToolTip(
+            "Pagatica puts the font in the book. Some readers let people choose their own."
+        )
+        for combo in (self.language_combo, self.style_combo, self.font_combo):
             combo.setSizeAdjustPolicy(
                 QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
             )
@@ -560,6 +596,7 @@ class MainWindow(QMainWindow):
         self.description_edit.textChanged.connect(self.on_details_edited)
         self.language_combo.currentTextChanged.connect(self.on_details_edited)
         self.style_combo.activated.connect(lambda i: self.set_style(self.style_combo.itemData(i)))
+        self.font_combo.activated.connect(lambda i: self.set_font(self.font_combo.itemData(i)))
         scroll.setWidget(page)
         return scroll
 
@@ -679,6 +716,7 @@ class MainWindow(QMainWindow):
         ):
             action.setIcon(theme.icon(action.data()))
         self.style_button.setIcon(theme.icon("type"))
+        self.font_button.setIcon(theme.icon("baseline"))
         self.highlighter.rehighlight()
         self.header.cover.update()
         self.big_cover.update()
@@ -881,7 +919,29 @@ class MainWindow(QMainWindow):
         self.style_button.setText(style.name)
         self.style_combo.setCurrentIndex(list(STYLES).index(style.key))
         self.style_actions[style.key].setChecked(True)
-        self.page_caption.setText(f"{style.name} · {style.summary}")
+        font = get_font(self.book.font)
+        key = font.key if font else DEFAULT_FONT
+        self.font_actions[key].setChecked(True)
+        self.font_button.setText(font.name if font else DEFAULT_NAME)
+        self.font_combo.setCurrentIndex(self.font_combo.findData(key))
+        detail = font.name if font else style.summary
+        self.page_caption.setText(f"{style.name} · {detail}")
+
+    def _font_menu_actions(self) -> list[QAction]:
+        """Reader's default, a separator, then the bundled fonts."""
+        sep = QAction(self)
+        sep.setSeparator(True)
+        acts = list(self.font_actions.values())
+        return [acts[0], sep, *acts[1:]]
+
+    def set_font(self, key: str):
+        if key == self.book.font:
+            return
+        log.info("Font: %s -> %s", self.book.font or "default", key or "default")
+        self.book.font = key
+        self.refresh_style_ui()
+        self.set_dirty()
+        self.refresh_preview()
 
     def set_style(self, key: str):
         if key == self.book.style:
@@ -896,11 +956,15 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "page") or self.desk.isHidden():
             return
         style = get_style(self.book.style)
-        family = theme.serif_family() if style.family == "serif" else theme.sans_family()
+        book_family = theme.book_font_family(self.book.font)
+        family = book_family or (
+            theme.serif_family() if style.family == "serif" else theme.sans_family()
+        )
+        spacing = theme.line_spacing(book_family) if book_family else 1.2
         _paper, ink = theme.paper_colors()
         doc = self.page.document()
         doc.setDefaultStyleSheet(
-            preview_css(style.key, family, 15.0) + f"body {{ color: {ink.name()}; }}"
+            preview_css(style.key, family, 15.0, spacing) + f"body {{ color: {ink.name()}; }}"
         )
         ch = self.chapter(self.current_id)
         if ch:
@@ -1226,10 +1290,11 @@ class MainWindow(QMainWindow):
             path = path.with_name(path.name + ".epub")
         self.remember_folder(path)
         log.info(
-            "Export started: %s (%d chapters, style %s)",
+            "Export started: %s (%d chapters, style %s, font %s)",
             path,
             len(self.book.chapters),
             self.book.style,
+            self.book.font or "default",
         )
         worker = ExportWorker(self.book, path)
         worker.finished.connect(self.on_export_finished)

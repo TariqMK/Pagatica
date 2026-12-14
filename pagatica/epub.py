@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .book import Book
 from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body
+from .fonts import MEDIA_TYPES, VARIANT_CSS, get_font, variants_used
 from .styles import epub_css
 
 CONTENT = "OEBPS"
@@ -158,7 +159,27 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
         "</ol>\n</nav>"
     )
     content["nav.xhtml"] = _page(title, lang, nav_body).encode()
-    content["style.css"] = epub_css(book.style).encode()
+    font_faces = ""
+    font = get_font(book.font)
+    if font:
+        pages = [content[chapter_file(i)].decode() for i in range(len(book.chapters))]
+        for variant in variants_used(pages):
+            path = font.file(variant)
+            href = f"fonts/{font.key}-{variant}{path.suffix}"
+            try:
+                content[href] = path.read_bytes()
+            except OSError as exc:
+                raise ExportError(f"Can't read the font {font.name}: {exc.strerror}.") from exc
+            manifest.append(
+                f'<item id="font-{variant.lower()}" href="{href}" '
+                f'media-type="{MEDIA_TYPES[path.suffix]}"/>'
+            )
+            weight, style = VARIANT_CSS[variant]
+            font_faces += (
+                f'@font-face {{ font-family: "{font.name}"; font-weight: {weight}; '
+                f'font-style: {style}; src: url("{href}"); }}\n'
+            )
+    content["style.css"] = (epub_css(book.style, font) + font_faces).encode()
     content["toc.ncx"] = _ncx(book, title).encode()
 
     manifest[:0] = [

@@ -149,6 +149,7 @@ def main() -> int:
             title="The Harbour Keeper",
             author="Mara Ellison",
             language="en-GB",
+            font="literata",
             cover=books / "cover.jpg",
             description="A new keeper arrives at a lighthouse that has been dark for three nights.",
         )

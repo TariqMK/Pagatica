@@ -27,6 +27,13 @@ The preview shows the selected chapter as a reader will show it: headings, itali
 
 Pick **Classic**, **Modern**, **Large print** or **Compact**. The style sets the typeface family, the text size, the line spacing and the paragraph indents in the finished book.
 
+### Choose a font
+
+Pick one of 10 fonts made for reading: Literata, EB Garamond, Libre Baskerville, Crimson Pro, Lora, Merriweather, Source Serif 4, Alegreya, Atkinson Hyperlegible and OpenDyslexic. Pagatica puts the font in the book, so the book looks the same in every reader. The book carries only the styles it uses, such as italic or bold. **Reader's default** puts no font in the book.
+
+> [!NOTE]
+> Some readers let people choose their own font. Their choice replaces the font in the book.
+
 ### Check the book before you share it
 
 <picture>
@@ -108,8 +115,9 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 3. Select the book at the top of the sidebar to open **Book Details**. Enter the title and the author.
 4. Select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px.
 5. Select a reading style from the style menu in the toolbar, or from **Book > Reading Style**.
-6. Select **Book > Check Book**. Fix any problems in the report. Double-click a line to go to its chapter.
-7. Select **Export EPUB**. Choose where to save the book.
+6. Select a font from the font menu in the toolbar, or from **Book > Font**.
+7. Select **Book > Check Book**. Fix any problems in the report. Double-click a line to go to its chapter.
+8. Select **Export EPUB**. Choose where to save the book.
 
 > [!TIP]
 > Name your files `01-arrival.md`, `02-the-lamp-room.md` and so on. Pagatica imports them in that order and uses the heading, or the file name, as the chapter title.

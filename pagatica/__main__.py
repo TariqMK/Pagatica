@@ -68,6 +68,16 @@ def self_test() -> int:
             out = tmp_path / "self-test.epub"
             write_epub(book, out)
             problems.extend(f"EPUB check: {i.message}" for i in check_epub(out))
+            from pagatica.fonts import FONTS, VARIANTS
+
+            for key, font in FONTS.items():
+                for variant in VARIANTS:
+                    font.file(variant)  # Raises if the file wasn't bundled
+                if not theme.book_font_family(key):
+                    problems.append(f"Font can't be loaded: {font.name}")
+            book.font = "literata"
+            write_epub(book, out)
+            problems.extend(f"EPUB check with a font: {i.message}" for i in check_epub(out))
             import truststore  # noqa: F401  (the update check needs it in the build)
 
             from pagatica.update_check import ssl_context
