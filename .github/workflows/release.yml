@@ -61,7 +61,11 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+        # The runner's own Microsoft package source can fail to update (403, "no longer signed"),
+        # which stops apt-get. Nothing here comes from it, so leave it out.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
 
       # Install the app itself, not just the test runner, so every import the tests reach is there.
       - name: Install the app and test requirements
@@ -142,7 +146,11 @@ jobs:
 
       - name: Install system packages (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+        # The runner's own Microsoft package source can fail to update (403, "no longer signed"),
+        # which stops apt-get. Nothing here comes from it, so leave it out.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
 
       - name: Check the Mac is Apple Silicon
         if: runner.os == 'macOS'
