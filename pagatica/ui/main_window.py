@@ -514,13 +514,13 @@ class MainWindow(QMainWindow):
         s = QHBoxLayout(strip)
         s.setContentsMargins(18, 6, 18, 4)
         s.setSpacing(12)
-        self.strip_cover = CoverView(32, 48, clickable=True)
+        self.strip_cover = CoverView(60, 90, clickable=True)
         self.strip_cover.setToolTip("Book details")
         self.strip_cover.setAccessibleName("Book details")
         self.strip_cover.clicked.connect(self.show_details)
         s.addWidget(self.strip_cover, 0, Qt.AlignmentFlag.AlignVCenter)
         self.strip_rule = rule = QFrame(objectName="vrule")
-        rule.setFixedSize(1, 56)
+        rule.setFixedSize(1, 88)
         s.addWidget(rule, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.chapter_list = QListWidget(objectName="chapterStrip")
@@ -546,25 +546,32 @@ class MainWindow(QMainWindow):
         self.chapter_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.chapter_list.setMouseTracking(True)
         self.chapter_list.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
-        s.addWidget(self.chapter_list, 1)
+        s.addWidget(self.chapter_list, 10)  # Takes the room first, up to its maximum width
 
-        # The add and import tiles. With no chapters they hide, with the chapter cards and the
-        # rule, because the empty page below offers the same two actions.
+        # New chapter and Import, as labelled cards the size of a chapter card, after the last
+        # chapter. With no chapters they hide, with the cards and the rule, because the empty
+        # page below offers the same two actions.
         self.strip_tiles = QWidget()
-        tiles = QVBoxLayout(self.strip_tiles)
-        tiles.setSpacing(6)
-        tiles.setContentsMargins(0, 8, 0, 22)
+        tiles = QHBoxLayout(self.strip_tiles)
+        tiles.setSpacing(10)
+        tiles.setContentsMargins(0, 0, 0, 22)
         self.add_tile = QToolButton(objectName="tile")
-        self.add_tile.setDefaultAction(self.add_action)
         self.import_tile = QToolButton(objectName="tile")
-        self.import_tile.setDefaultAction(self.import_action)
-        for tile in (self.add_tile, self.import_tile):
-            tile.setFixedSize(44, 43)
+        for tile, action, text in (
+            (self.add_tile, self.add_action, "New\nchapter"),
+            (self.import_tile, self.import_action, "Import\nfiles"),
+        ):
+            tile.setText(text)
+            tile.setToolTip(action.toolTip() or action.text())
+            tile.setAccessibleName(action.text().rstrip("…"))
+            tile.clicked.connect(action.trigger)
+            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            tile.setFixedSize(ChapterCardDelegate.CARD)
             tile.setIconSize(QSize(18, 18))
             tile.setCursor(Qt.CursorShape.PointingHandCursor)
-            tiles.addWidget(tile)
+            tiles.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
         s.addWidget(self.strip_tiles)
-        s.addStretch()
+        s.addStretch(1)
 
         info = QVBoxLayout()
         info.setSpacing(3)
@@ -573,7 +580,6 @@ class MainWindow(QMainWindow):
         self.chapter_heading.setFont(theme.ui_font(weight=QFont.Weight.Medium))
         self.chapter_heading.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.chapter_meta = _label("", "meta")
-        self.chapter_meta.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
         self.chapter_meta.setAlignment(Qt.AlignmentFlag.AlignRight)
         info.addWidget(self.chapter_heading)
         info.addWidget(self.chapter_meta)
@@ -1177,6 +1183,8 @@ class MainWindow(QMainWindow):
         ):
             action.setIcon(theme.icon(action.data(), c.ink2))
         self.heading_button.setIcon(theme.icon("heading", c.ink2, size=16))
+        self.add_tile.setIcon(self.add_action.icon())
+        self.import_tile.setIcon(self.import_action.icon())
         self.highlighter.rehighlight()
         for w in (self.strip_cover, self.big_cover, self.reader.frame):
             w.update()
@@ -1468,6 +1476,10 @@ class MainWindow(QMainWindow):
         # says what to do and offers the same two actions.
         for part in (self.strip_rule, self.chapter_list, self.strip_tiles, self.chapter_meta):
             part.setVisible(bool(chapters))
+        # As wide as its cards, so New chapter and Import follow the last card; it scrolls
+        # when the window is too narrow for them all.
+        card = self.card_delegate.sizeHint(None, None).width()
+        self.chapter_list.setMaximumWidth(card * len(chapters) + 4)
         self.length_bar.set_chapters(
             [(c.id, c.title, c.word_count()) for c in chapters], self.current_id
         )
@@ -2012,7 +2024,6 @@ class MainWindow(QMainWindow):
         h.addWidget(_label(text, wrap=True), 1)
         if meta:
             m = _label(meta, "meta")
-            m.setFont(theme.mono_font(max(9.0, theme.ui_font().pointSizeF() - 2)))
             h.addWidget(m)
         return row
 

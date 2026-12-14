@@ -37,7 +37,6 @@ MONO_FAMILIES = ["SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans M
 
 _SYSTEM_DARK: bool | None = None  # The system palette's darkness, read before ours replaces it
 
-
 APPEARANCES = [("system", "Match System"), ("light", "Light"), ("dark", "Dark")]
 _appearance = "system"
 
@@ -272,7 +271,11 @@ def _svg(name: str) -> bytes:
 
 
 def icon(name: str, color: QColor | str | None = None, size: int = 18) -> QIcon:
-    """A Lucide icon drawn in the text colour, at 1x and 2x, with a 1.5 stroke."""
+    """A Lucide icon drawn in the text colour with a 1.5 stroke, at every common display scale.
+
+    Windows often runs at 125 % or 150 %. With only 1x and 2x, Qt shrinks the 2x picture there,
+    which blurs the thin strokes.
+    """
     color = QColor(color) if color else secondary_text()
     data = (
         _svg(name)
@@ -281,8 +284,9 @@ def icon(name: str, color: QColor | str | None = None, size: int = 18) -> QIcon:
     )
     renderer = QSvgRenderer(QByteArray(data))
     result = QIcon()
-    for scale in (1, 2):
-        pm = QPixmap(size * scale, size * scale)
+    for scale in (1, 1.25, 1.5, 1.75, 2, 2.5, 3):
+        px = round(size * scale)
+        pm = QPixmap(px, px)
         pm.fill(Qt.GlobalColor.transparent)
         pm.setDevicePixelRatio(scale)
         p = QPainter(pm)

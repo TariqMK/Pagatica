@@ -141,7 +141,7 @@ class CoverView(QWidget):
         w = book.width()
         inner = book.adjusted(w * 0.14, book.height() * 0.16, -w * 0.08, -book.height() * 0.1)
         title_font = QFont(theme.serif_family())
-        title_font.setPixelSize(max(7, round(w * 0.13)))
+        title_font.setPixelSize(max(9, round(w * 0.13)))  # 9 px is the smallest that reads
         p.setFont(title_font)
         p.setPen(ink)
         title = self._title or "Untitled book"
@@ -150,7 +150,7 @@ class CoverView(QWidget):
         p.drawText(inner, flags, title)
         rule_y = used.bottom() + w * 0.08
         p.fillRect(QRectF(book.center().x() - w * 0.1, rule_y, w * 0.2, 1), ink)
-        if self._author:
+        if self._author and w >= 100:  # On a small cover the author would be too small to read
             author_font = QFont(theme.serif_family())
             author_font.setPixelSize(max(6, round(w * 0.08)))
             p.setFont(author_font)

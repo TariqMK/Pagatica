@@ -288,6 +288,8 @@ SAMPLE = (
     "night, the way her father had."
 )
 SAMPLE_2 = "She lit the lamp at 17:42, exactly, and wrote it down."
+# Sample text size in pixels: near reading size, so the styles can be told apart at a glance.
+SAMPLE_PX = 14.0
 
 
 class ChoiceCard(QAbstractButton):
@@ -325,6 +327,24 @@ class ChoiceCard(QAbstractButton):
         return r
 
 
+def _whole_lines(doc: QTextDocument, height: float) -> float:
+    """The height of the lines of doc that fit whole in height, so no line shows cut in half."""
+    layout = doc.documentLayout()
+    bottom = 0.0
+    block = doc.begin()
+    while block.isValid():
+        top = layout.blockBoundingRect(block).top()
+        text_layout = block.layout()
+        for i in range(text_layout.lineCount()):
+            line = text_layout.lineAt(i).rect()
+            end = top + line.bottom()
+            if end > height:
+                return bottom
+            bottom = end
+        block = block.next()
+    return height
+
+
 class StyleCard(ChoiceCard):
     """A reading style shown as a few lines set in it."""
 
@@ -334,10 +354,10 @@ class StyleCard(ChoiceCard):
         self.family = "serif"
         self.setAccessibleName(f"{style.name} reading style")
         self.setToolTip(style.summary)
-        self.setMinimumSize(200, 150)
+        self.setMinimumSize(200, 176)
 
     def sizeHint(self):
-        return QSize(240, 154)
+        return QSize(240, 180)
 
     def paintEvent(self, _event):
         c = theme.colors()
@@ -348,14 +368,14 @@ class StyleCard(ChoiceCard):
         doc.setDocumentMargin(0)
         family = self.family if self.style_.family == "serif" else theme.sans_family()
         doc.setDefaultStyleSheet(
-            preview_css(self.style_.key, family, 10.5, theme.line_spacing(family))
+            preview_css(self.style_.key, family, SAMPLE_PX, theme.line_spacing(family))
             + f"body {{ color: {c.ink2}; }}"
         )
         doc.setHtml(f"<html><body><p class='first'>{SAMPLE}</p><p>{SAMPLE_2}</p></body></html>")
         doc.setTextWidth(inner.width())
         p.save()
         p.translate(inner.topLeft())
-        clip = QRectF(0, 0, inner.width(), inner.height() - 24)
+        clip = QRectF(0, 0, inner.width(), _whole_lines(doc, inner.height() - 24))
         p.setClipRect(clip)
         doc.drawContents(p, clip)
         p.restore()

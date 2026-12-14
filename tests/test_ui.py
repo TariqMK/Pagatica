@@ -225,6 +225,45 @@ def test_opening_a_book_replaces_the_last_check(window, qapp):
     assert all(i.message != "Old book" for i in window._check[0])
 
 
+def test_empty_book_strip_shows_only_cover_and_title(window):
+    """With no chapters, the strip hides the empty card row, its rule, tiles and meta line."""
+    window.load_book(Book(title="T", author="A", chapters=[]), None)
+    parts = (window.strip_rule, window.chapter_list, window.strip_tiles, window.chapter_meta)
+    assert all(p.isHidden() for p in parts)
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "text")]), None)
+    assert not any(p.isHidden() for p in parts)
+
+
+def test_style_card_sample_clips_to_whole_lines(qapp):
+    from PySide6.QtGui import QTextDocument
+
+    from pagatica.ui.cards import _whole_lines
+
+    doc = QTextDocument()
+    doc.setDocumentMargin(0)
+    doc.setHtml("<p>" + "word " * 400 + "</p>")
+    doc.setTextWidth(200)
+    doc.size()  # Lays the text out, so its lines exist
+    block = doc.firstBlock()
+    line = block.layout().lineAt(0).height()
+    fit = _whole_lines(doc, line * 3.5)
+    assert abs(fit - line * 3) < 1
+    assert _whole_lines(doc, 10_000) == 10_000
+
+
+def test_strip_tiles_are_labelled_and_meta_uses_the_ui_font(window):
+    from PySide6.QtWidgets import QApplication
+
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "text")]), None)
+    assert window.add_tile.text().replace("\n", " ") == "New chapter"
+    assert window.import_tile.text().replace("\n", " ") == "Import files"
+    assert window.chapter_meta.font().family() == QApplication.font().family()
+    calls = []
+    window.add_action.triggered.connect(lambda: calls.append(1))
+    window.add_tile.click()
+    assert calls
+
+
 def test_appearance_can_be_light_dark_or_follow_the_system(window):
     from pagatica.ui import theme
 
@@ -246,3 +285,11 @@ def test_unknown_appearance_falls_back_to_system(qapp):
 
     theme.set_appearance("purple")
     assert theme.appearance() == "system"
+
+
+def test_check_report_rows_use_the_ui_font(window):
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    row = window._ok_row("Cover", "600 x 900 px")
+    meta = [w for w in row.findChildren(QLabel) if w.text() == "600 x 900 px"]
+    assert meta and meta[0].font().family() == QApplication.font().family()
