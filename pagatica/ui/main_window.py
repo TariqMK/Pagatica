@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.stage = "write"
         self.undo_stack = QUndoStack(self)
         self._loading = False
+        self._opening = False  # True while a whole book loads
         self._threads = []
         self._dlg = None
         self._worker = None
@@ -505,7 +506,7 @@ class MainWindow(QMainWindow):
         self.strip_cover.setAccessibleName("Book details")
         self.strip_cover.clicked.connect(self.show_details)
         s.addWidget(self.strip_cover, 0, Qt.AlignmentFlag.AlignVCenter)
-        rule = QFrame(objectName="vrule")
+        self.strip_rule = rule = QFrame(objectName="vrule")
         rule.setFixedSize(1, 56)
         s.addWidget(rule, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -534,7 +535,10 @@ class MainWindow(QMainWindow):
         self.chapter_list.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
         s.addWidget(self.chapter_list, 1)
 
-        tiles = QVBoxLayout()
+        # The add and import tiles. With no chapters they hide, with the chapter cards and the
+        # rule, because the empty page below offers the same two actions.
+        self.strip_tiles = QWidget()
+        tiles = QVBoxLayout(self.strip_tiles)
         tiles.setSpacing(6)
         tiles.setContentsMargins(0, 8, 0, 22)
         self.add_tile = QToolButton(objectName="tile")
@@ -546,7 +550,7 @@ class MainWindow(QMainWindow):
             tile.setIconSize(QSize(18, 18))
             tile.setCursor(Qt.CursorShape.PointingHandCursor)
             tiles.addWidget(tile)
-        s.addLayout(tiles)
+        s.addWidget(self.strip_tiles)
         s.addStretch()
 
         info = QVBoxLayout()
@@ -1164,6 +1168,8 @@ class MainWindow(QMainWindow):
     # ---- Book state -------------------------------------------------------------------------
 
     def set_dirty(self, dirty: bool = True):
+        if dirty and self._opening:
+            return  # Loading a book is not an edit
         if dirty:
             self._rev += 1
         self.setWindowModified(dirty)
@@ -1183,6 +1189,9 @@ class MainWindow(QMainWindow):
         self.setWindowFilePath(str(self.project_path) if self.project_path else "")
 
     def load_book(self, book: Book, path: Path | None):
+        self._opening = True
+        self._rev += 1  # A different book: any check is out of date
+        self._check = None
         self._loading = True
         self.book, self.project_path = book, path
         self.undo_stack.clear()
@@ -1197,7 +1206,10 @@ class MainWindow(QMainWindow):
         self.refresh_style_ui()
         self.refresh_cover()
         self.update_title()
+        self._opening = False
         self.set_dirty(False)
+        if self.stage == "check":
+            self.run_check()
 
     def chapter(self, chapter_id: str | None) -> Chapter | None:
         return next((c for c in self.book.chapters if c.id == chapter_id), None)
@@ -1428,9 +1440,11 @@ class MainWindow(QMainWindow):
         else:
             n = len(chapters)
             self.chapter_heading.setText(self.book.display_title())
-            self.chapter_meta.setText(
-                f"{n} chapter{'s' if n != 1 else ''} · {total:,} words" if n else "No chapters yet"
-            )
+            self.chapter_meta.setText(f"{n} chapter{'s' if n != 1 else ''} · {total:,} words")
+        # With no chapters the strip shows only the cover and the title: the empty page below
+        # says what to do and offers the same two actions.
+        for part in (self.strip_rule, self.chapter_list, self.strip_tiles, self.chapter_meta):
+            part.setVisible(bool(chapters))
         self.length_bar.set_chapters(
             [(c.id, c.title, c.word_count()) for c in chapters], self.current_id
         )
@@ -1882,13 +1896,22 @@ class MainWindow(QMainWindow):
         self.check_counts.setText("Building the book to check the EPUB file too.")
         self.check_again.setEnabled(False)
         worker = CheckWorker(self.book)
-        worker.progress.connect(
-            lambda done, total, what: self.check_counts.setText(f"{what} ({done + 1} of {total})")
-        )
-        worker.finished.connect(lambda result, rev=self._rev: self.on_check_finished(result, rev))
+        # Connect to the window's own methods, never to a lambda: PySide6 runs a lambda on the
+        # worker's thread, and building widgets there aborts the app.
+        self._check_started_rev = self._rev
+        worker.progress.connect(self.on_check_progress)
+        worker.finished.connect(self.on_check_done)
         worker.failed.connect(self.on_check_failed)
         self._check_worker = worker
         self._threads.append(start(worker, self))
+
+    def on_check_progress(self, done: int, total: int, what: str):
+        self.check_counts.setText(f"{what} ({done + 1} of {total})")
+
+    def on_check_done(self, result):
+        self.on_check_finished(result, self._check_started_rev)
+        if self.stage == "check" and not self._check_fresh():
+            QTimer.singleShot(0, self.run_check)  # The book changed while it was checked
 
     def on_check_failed(self, message: str):
         self._checking = False

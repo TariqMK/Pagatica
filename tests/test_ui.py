@@ -176,3 +176,50 @@ def test_helpers():
     assert reading_time(50) == "about 1 min"
     assert reading_time(2300) == "about 10 min"
     assert excerpt_of("# Title\n\nSee [the map](map.md) and **this**.") == "See the map and this."
+
+
+def test_check_results_reach_the_window_on_the_main_thread(window, qapp):
+    """The check runs on a worker thread; its results must be shown on the main thread."""
+    import time
+
+    from PySide6.QtCore import QThread
+
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "some text")]), None)
+    threads = []
+    show = window.show_check_result
+    window.show_check_result = lambda: (threads.append(QThread.currentThread()), show())
+    window.run_check()
+    deadline = time.monotonic() + 20
+    while window._checking and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert threads and all(t is qapp.thread() for t in threads)
+    assert window._check_fresh()
+
+
+def test_opening_a_book_never_marks_it_edited(window):
+    """Loading is not an edit: the window must not flip to edited and back (macOS keeps the *)."""
+    flips = []
+    original = window.setWindowModified
+    window.setWindowModified = lambda value: (flips.append(value), original(value))
+    window.load_book(Book(title="T", chapters=[Chapter("One", "a"), Chapter("Two", "b")]), None)
+    assert True not in flips
+    assert not window.isWindowModified()
+
+
+def test_opening_a_book_replaces_the_last_check(window, qapp):
+    import time
+
+    from pagatica.check import WARNING, Issue
+
+    window.set_stage("check")
+    window.on_check_finished(([Issue(WARNING, "Old book")], False))
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "some text")]), None)
+    assert window._check is None or window._check[0] != [Issue(WARNING, "Old book")]
+    deadline = time.monotonic() + 20
+    while not window._check_fresh() and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert window._check_fresh()
+    assert all(i.message != "Old book" for i in window._check[0])
