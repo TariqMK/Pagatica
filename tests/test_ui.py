@@ -293,3 +293,13 @@ def test_check_report_rows_use_the_ui_font(window):
     row = window._ok_row("Cover", "600 x 900 px")
     meta = [w for w in row.findChildren(QLabel) if w.text() == "600 x 900 px"]
     assert meta and meta[0].font().family() == QApplication.font().family()
+
+
+def test_window_starts_with_focus_in_the_editor_not_the_version_button(window, qapp):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.show()
+    qapp.processEvents()
+    assert window.focusWidget() is window.editor
+    window.set_stage("check")
+    qapp.processEvents()
+    assert window.focusWidget() is not window.version_button

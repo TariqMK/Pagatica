@@ -1041,8 +1041,15 @@ class MainWindow(QMainWindow):
             self.refresh_publish()
         self.refresh_format_actions()
         self.refresh_preview()
-        if key == "write" and self.current_id:
+        self.focus_stage()
+
+    def focus_stage(self):
+        """Where typing goes in each stage: the editor in Write, else the stage's own button.
+        Without this the first control in the window, the version button, takes the focus."""
+        if self.stage == "write" and self.current_id:
             self.editor.setFocus()
+        else:
+            self.stages.buttons[self.stage].setFocus()
 
     def _check_fresh(self) -> bool:
         return self._check is not None and self._check[2] == self._rev
@@ -2279,6 +2286,12 @@ class MainWindow(QMainWindow):
             self.refresh_preview()
 
     # ---- Window events ----------------------------------------------------------------------
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not getattr(self, "_shown", False):  # Focus can only be set once the window is shown
+            self._shown = True
+            QTimer.singleShot(0, self.focus_stage)
 
     def dragEnterEvent(self, event):
         urls = event.mimeData().urls()
