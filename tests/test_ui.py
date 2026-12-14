@@ -223,3 +223,26 @@ def test_opening_a_book_replaces_the_last_check(window, qapp):
         time.sleep(0.01)
     assert window._check_fresh()
     assert all(i.message != "Old book" for i in window._check[0])
+
+
+def test_appearance_can_be_light_dark_or_follow_the_system(window):
+    from pagatica.ui import theme
+
+    try:
+        window.appearance_actions["dark"].trigger()
+        assert theme.is_dark() and theme.colors() is theme.DARK
+        assert window.settings.appearance == "dark"
+        window.appearance_actions["light"].trigger()
+        assert not theme.is_dark() and theme.colors() is theme.LIGHT
+        assert window.appearance_actions["light"].isChecked()
+        window.appearance_actions["system"].trigger()
+        assert window.settings.appearance == "system"
+    finally:
+        theme.set_appearance("system")
+
+
+def test_unknown_appearance_falls_back_to_system(qapp):
+    from pagatica.ui import theme
+
+    theme.set_appearance("purple")
+    assert theme.appearance() == "system"

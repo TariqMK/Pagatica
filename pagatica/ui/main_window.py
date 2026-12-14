@@ -192,6 +192,7 @@ class MainWindow(QMainWindow):
         self._checking = False
         self._last_export = ""
 
+        theme.set_appearance(settings.appearance)
         theme.install(QApplication.instance())
         self.setWindowTitle("Untitled book[*]")
         self.setWindowIcon(theme.app_icon())
@@ -317,6 +318,15 @@ class MainWindow(QMainWindow):
             self.font_group.addAction(act)
             self.font_actions[key] = act
 
+        self.appearance_group = QActionGroup(self)
+        self.appearance_actions: dict[str, QAction] = {}
+        for key, label in theme.APPEARANCES:
+            act = QAction(label, self, checkable=True)
+            act.triggered.connect(lambda _c=False, k=key: self.set_appearance(k))
+            self.appearance_group.addAction(act)
+            self.appearance_actions[key] = act
+        self.appearance_actions[theme.appearance()].setChecked(True)
+
         self._build_format_actions()
 
         self.logs_action = a("View Logs", self.view_logs)
@@ -419,6 +429,9 @@ class MainWindow(QMainWindow):
         view.addActions(list(self.stage_actions.values()))
         view.addSeparator()
         view.addAction(self.preview_action)
+        view.addSeparator()
+        appearance_menu = view.addMenu("Appearance")
+        appearance_menu.addActions(list(self.appearance_actions.values()))
 
         help_menu = bar.addMenu("&Help")
         help_menu.addActions([self.report_action, self.logs_action, self.update_action])
@@ -1028,8 +1041,18 @@ class MainWindow(QMainWindow):
     def _check_fresh(self) -> bool:
         return self._check is not None and self._check[2] == self._rev
 
+    def set_appearance(self, key: str):
+        """Light, dark or follow the system, chosen in View > Appearance and remembered."""
+        theme.set_appearance(key)
+        self.settings.appearance = theme.appearance()
+        self.appearance_actions[theme.appearance()].setChecked(True)
+        self.apply_theme()
+        for widget in QApplication.topLevelWidgets():
+            if widget.isWindow() and widget.isVisible():
+                theme.set_windows_title_bar(widget)
+
     def apply_theme(self):
-        """Our own light and dark colours, chosen by the system setting."""
+        """Our own light and dark colours, chosen in View > Appearance or by the system."""
         theme.install(QApplication.instance())
         c = theme.colors()
         ink_soft = theme.css(theme.mix(c.hair, c.ink, 0.28))

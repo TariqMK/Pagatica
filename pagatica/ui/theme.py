@@ -1,4 +1,4 @@
-"""Colours, fonts and icons for the interface. All of it follows the system's light or dark mode."""
+"""Colours, fonts and icons for the interface, light or dark as the system or the user chooses."""
 
 from __future__ import annotations
 
@@ -38,7 +38,26 @@ MONO_FAMILIES = ["SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans M
 _SYSTEM_DARK: bool | None = None  # The system palette's darkness, read before ours replaces it
 
 
+APPEARANCES = [("system", "Match System"), ("light", "Light"), ("dark", "Dark")]
+_appearance = "system"
+
+
+def appearance() -> str:
+    return _appearance
+
+
+def set_appearance(mode: str) -> None:
+    """Light, dark or the system's choice. Qt is told too, so native parts such as the
+    macOS title bar and menus follow. Call install() and restyle afterwards."""
+    global _appearance
+    _appearance = mode if mode in dict(APPEARANCES) else "system"
+    scheme = {"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark}
+    QGuiApplication.styleHints().setColorScheme(scheme.get(_appearance, Qt.ColorScheme.Unknown))
+
+
 def is_dark() -> bool:
+    if _appearance != "system":
+        return _appearance == "dark"
     hints = QGuiApplication.styleHints()
     if hints.colorScheme() != Qt.ColorScheme.Unknown:
         return hints.colorScheme() == Qt.ColorScheme.Dark

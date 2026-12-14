@@ -35,3 +35,10 @@ def test_wrong_types_fall_back_to_defaults(data_dir):
     data_dir.mkdir()
     (data_dir / "settings.json").write_text('{"show_preview": "yes"}', encoding="utf-8")
     assert SettingsStore(data_dir).load().show_preview is True
+
+
+def test_appearance_is_remembered(data_dir):
+    data_dir.mkdir()
+    store = SettingsStore(data_dir)
+    store.save(Settings(appearance="dark"))
+    assert store.load().appearance == "dark"

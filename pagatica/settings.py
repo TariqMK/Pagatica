@@ -23,6 +23,7 @@ class Settings:
     stage: str = "write"  # Write, Design, Check or Publish, as the window was left
     preview_device: str = "ereader"
     preview_text_size: int = 100  # Percent
+    appearance: str = "system"  # System, light or dark
     last_folder: str = ""
     recent_projects: list[str] = field(default_factory=list)
 
