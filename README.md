@@ -61,6 +61,7 @@ Set the title, the authors, the language, the publisher and the description that
 - The app keeps a log file, `Pagatica.log`, in the `Pagatica-data` folder. It records what the app does and any errors, including file names, to help fix problems. It never records the text of your book. It never leaves your computer unless you send it. To find it, select **Help > View Logs**.
 - When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
 - **Report a Problem** opens a page on GitHub in your browser. Nothing is sent until you submit it there.
+- Because nothing leaves your computer, Pagatica keeps no copy of your work for you. Back it up yourself. See [Save your work](#save-your-work).
 
 ## Download
 
@@ -143,6 +144,9 @@ Text files have no formatting. A blank line starts a new paragraph, and `* * *` 
 
 > [!NOTE]
 > Keep the cover and the pictures in the same place relative to the project file. The project stores where they are relative to itself.
+
+> [!WARNING]
+> Always keep a separate backup of your work. Copy your chapters, pictures, `.pagatica` project files and finished EPUBs to another drive or a cloud folder. Pagatica is free software with no warranty, and a crash, a bug or a failed disk could lose work that has no other copy.
 
 ### Undo a change to the chapter list
 

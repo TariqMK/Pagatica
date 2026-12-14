@@ -287,6 +287,8 @@ h1 { font-size: 64px; line-height: 1.05; letter-spacing: -0.02em; font-weight: 6
 .mac-help ol { padding-left: 20px; }
 .mac-help li + li { margin-top: 4px; }
 .mac-help b { color: var(--text); font-weight: 500; }
+.backup-note { margin-top: 24px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--hair); border-left: 3px solid var(--accent); background: var(--surface); font-size: 14px; color: var(--text-secondary); }
+.backup-note b { color: var(--text); font-weight: 500; }
 .fine { margin-top: 24px; font-size: 13px; color: var(--text-muted); }
 
 .feedback { padding-bottom: 64px; color: var(--text-secondary); font-size: 15px; }
