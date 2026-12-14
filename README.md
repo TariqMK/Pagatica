@@ -19,6 +19,10 @@ Pagatica collects your chapters, shows each one as a book page while you work, a
 
 Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. Drag a chapter in the list to move it.
 
+### Format without typing Markdown
+
+Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, headings, quotes, lists, scene breaks and links. Pagatica writes the Markdown for you, so the file stays plain text.
+
 ### See the page as you type
 
 The preview shows the selected chapter as a reader will show it: headings, italics, scene breaks, footnotes and pictures. It changes as you type.
@@ -122,6 +126,26 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 
 > [!TIP]
 > Name your files `01-arrival.md`, `02-the-lamp-room.md` and so on. Pagatica imports them in that order and uses the heading, or the file name, as the chapter title.
+
+### Format your text
+
+Select the text, then select a button in the formatting bar or an item in the **Format** menu. With nothing selected, bold and italic apply to the word at the cursor. Select the same button again to remove the formatting.
+
+| Format | Windows and Linux | macOS |
+|---|---|---|
+| Bold | Ctrl+B | ⌘B |
+| Italic | Ctrl+I | ⌘I |
+| Heading 1, 2 or 3 | Ctrl+Alt+1, 2 or 3 | ⌥⌘1, 2 or 3 |
+| Body text | Ctrl+Alt+0 | ⌥⌘0 |
+| Bulleted list | Ctrl+Shift+8 | ⇧⌘8 |
+| Numbered list | Ctrl+Shift+7 | ⇧⌘7 |
+| Scene break | Ctrl+Shift+Enter | ⇧⌘Return |
+| Link | Ctrl+K | ⌘K |
+
+**Quote** has a button and a menu item but no shortcut. To open **Book Details** from the keyboard, press Ctrl+Shift+D (⇧⌘D on macOS).
+
+> [!NOTE]
+> The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
 
 ### Write in Markdown
 
