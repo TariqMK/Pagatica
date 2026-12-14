@@ -1,6 +1,8 @@
-# Pagatica
+![Pagatica. Text in. EPUB out.](assets/banner.png)
 
 Pagatica turns Markdown files, text files and chapters you write into an EPUB ebook. Works offline. Your books never leave your computer.
+
+Website: [tariqmk.github.io/Pagatica](https://tariqmk.github.io/Pagatica/)
 
 **Contents:** [What it does](#what-it-does) · [Privacy](#privacy) · [Download](#download) · [How to use](#how-to-use) · [Report a problem](#report-a-problem) · [For developers](#for-developers)
 
@@ -217,7 +219,7 @@ Headless export: `pagatica --export book.pagatica book.epub`. The exit code is 0
 
     .venv/bin/python assets/make_screenshots.py
 
-It builds a made-up book in a temporary folder and saves light and dark pictures of the real window to `assets/screenshots/`. Add `--version v1.2.0` to show a release number. To redraw the app icon, run `.venv/bin/python scripts/make_icon.py`.
+It builds a made-up book in a temporary folder and saves light and dark pictures of the real window to `assets/screenshots/`. Add `--version v1.2.0` to show a release number. To rebuild the app icon, banner, social card and brand board after a change to `assets/icon/pagatica.svg` or `assets/brand.json`, run `.venv/bin/python assets/make_assets.py`. It also refreshes the copies the website uses in `docs/`.
 
 </details>
 

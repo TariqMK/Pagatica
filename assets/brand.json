@@ -1,0 +1,22 @@
+{
+  "name": "Pagatica",
+  "tagline": "Text in. EPUB out.",
+  "subtitle": "December 2026",
+  "icon": "icon/pagatica.svg",
+  "icon_small": "icon/pagatica-small.svg",
+  "fonts": {
+    "ui": [".AppleSystemUIFont", "Segoe UI", "Cantarell", "Noto Sans"],
+    "mono": ["SF Mono", "Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"]
+  },
+  "accent": "#c9a96a",
+  "themes": {
+    "dark": {
+      "bg": "#0b0b0c", "surface": "#161618", "border": "#2c2c2e",
+      "text": "#f5f5f5", "text_secondary": "#a1a1a6", "text_muted": "#8e8e93"
+    },
+    "light": {
+      "bg": "#fcfbf8", "surface": "#f3f1ec", "border": "#e2ded6",
+      "text": "#1f1c18", "text_secondary": "#666360", "text_muted": "#77736c"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Pagatica: simplified icon for 16, 24 and 32 px. Fewer, bolder shapes than the master. -->
+  <rect x="64" y="64" width="896" height="896" rx="190" fill="#0b0b0c"/>
+  <g fill="#0b0b0c" stroke-width="44" stroke-linejoin="round">
+    <rect x="268" y="214" width="420" height="596" rx="36" stroke="#8a8a8e" transform="rotate(-11 478 512)"/>
+    <rect x="280" y="214" width="504" height="596" rx="36" stroke="#f5f5f5"/>
+  </g>
+  <path d="M380 214 V810" stroke="#f5f5f5" stroke-width="44"/>
+  <rect x="460" y="350" width="240" height="64" rx="32" fill="#d8d8dc"/>
+  <rect x="460" y="480" width="240" height="48" rx="24" fill="#8e8e93"/>
+  <rect x="460" y="590" width="180" height="48" rx="24" fill="#8e8e93"/>
+</svg>
