@@ -112,6 +112,18 @@ def test_check_errors(monkeypatch, error, message):
         uc.check("1.0.0")
 
 
+def test_certificate_error_does_not_blame_the_connection(monkeypatch):
+    def fail(*_a, **_k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+
+    monkeypatch.setattr(uc.urllib.request, "urlopen", fail)
+    with pytest.raises(uc.UpdateError) as caught:
+        uc.check("1.0.0")
+    message = str(caught.value)
+    assert "security certificate" in message and "date and time" in message
+    assert "internet connection" not in message
+
+
 def test_check_bad_json(monkeypatch):
     monkeypatch.setattr(uc.urllib.request, "urlopen", lambda *a, **k: FakeResponse(b"<html>"))
     with pytest.raises(uc.UpdateError, match="can't read"):

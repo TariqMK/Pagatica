@@ -113,6 +113,11 @@ def check(current: str = __version__) -> UpdateInfo:
         raise UpdateError(f"GitHub answered with error {exc.code}. Try again later.") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", None) or exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise UpdateError(
+                "Can't check GitHub's security certificate. Check the computer's date and time, "
+                "and any antivirus or VPN that inspects web traffic."
+            ) from exc
         raise UpdateError(f"Can't reach GitHub: {reason}. Check the internet connection.") from exc
     try:
         data = json.loads(raw.decode("utf-8"))
