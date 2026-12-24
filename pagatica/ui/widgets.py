@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -16,15 +17,19 @@ from PySide6.QtGui import (
     QPixmap,
     QSyntaxHighlighter,
     QTextCharFormat,
+    QTextCursor,
     QTextDocument,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QPlainTextEdit,
     QTextBrowser,
     QWidget,
 )
 
+from .. import spelling
+from ..pictures import CENTER, FULL, IMAGE_TYPES, LEFT, MARK, MAX_WIDTH, MIN_WIDTH, RIGHT
 from . import theme
 
 CHAPTER_ID = Qt.ItemDataRole.UserRole
@@ -166,16 +171,42 @@ class MarkdownHighlighter(QSyntaxHighlighter):
 
     _heading = re.compile(r"^(#{1,6})\s.*$")
     _emphasis = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(\*|_)(?=\S)(.+?)(?<=\S)\3")
-    _link = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
+    _link = re.compile(r"!?\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?")
     _quote = re.compile(r"^>\s?")
 
     def __init__(self, document, enabled: bool = True):
         super().__init__(document)
         self.enabled = enabled
+        self.right = None  # Says if a word is spelled right; None turns spell check off
 
     def highlightBlock(self, text: str):
-        if not self.enabled:
+        fenced = False
+        if self.enabled:
+            inside = self.previousBlockState() == 1
+            fence = text.lstrip().startswith(("```", "~~~"))
+            self.setCurrentBlockState(int(inside != fence))
+            fenced = inside or fence
+            self._markup(text)
+        else:
+            self.setCurrentBlockState(0)
+        if self.right and text and not fenced:
+            self._spelling(text)
+
+    def _spelling(self, text: str):
+        spans = spelling.mistakes(text, self.right, self.enabled)
+        if not spans:
             return
+        wide = [i for i, ch in enumerate(text) if ch > "\uffff"]  # Qt counts these twice
+        colour = QColor(theme.colors().error)
+        for a, b in spans:
+            shift = sum(i < a for i in wide)
+            for i in range(a + shift, b + shift):  # Keeps bold, italic and colour as they are
+                fmt = self.format(i)
+                fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
+                fmt.setUnderlineColor(colour)
+                self.setFormat(i, 1, fmt)
+
+    def _markup(self, text: str):
         muted = QTextCharFormat()
         muted.setForeground(theme.markup_color())
         m = self._heading.match(text)
@@ -205,11 +236,24 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             self.setFormat(m.start(), m.end() - m.start(), muted)
 
 
+def local_files(mime) -> list[Path]:
+    return [Path(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+
+
+def picture_files(mime) -> list[Path]:
+    """The files in a drop or paste, if every one of them is a picture."""
+    files = local_files(mime)
+    return files if all(f.suffix.lower() in IMAGE_TYPES for f in files) else []
+
+
 class ChapterEditor(QPlainTextEdit):
     """The writing surface: a centred column about 70 characters wide."""
 
     MAX_COLUMN = 720
     column_changed = Signal(int)  # Side margin in pixels, so the title can line up
+    pictures_added = Signal(list)  # Picture files dropped or pasted
+    menu_opening = Signal(object, object)  # The right-click menu, the cursor under the mouse
+    image_pasted = Signal(QImage)  # A copied picture that has no file
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -219,9 +263,34 @@ class ChapterEditor(QPlainTextEdit):
         font = theme.ui_font(delta=1)
         self.setFont(font)
         self.document().setDocumentMargin(4)
+        self.takes_pictures = True  # Off for plain text chapters
         self.setPlaceholderText(
             "Write here. Use # for a heading, *italic*, **bold**, and * * * for a scene break."
         )
+
+    def contextMenuEvent(self, event):
+        menu = self.createStandardContextMenu(event.pos())
+        self.menu_opening.emit(menu, self.cursorForPosition(event.pos()))
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+
+    def canInsertFromMimeData(self, source) -> bool:
+        if local_files(source):  # Other files go to the window, which imports chapters
+            return self.takes_pictures and bool(picture_files(source))
+        if source.hasImage() and not source.hasText():
+            return self.takes_pictures
+        return super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source):
+        if local_files(source):
+            if self.takes_pictures and picture_files(source):
+                self.pictures_added.emit(picture_files(source))
+        elif source.hasImage() and not source.hasText():
+            image = QImage(source.imageData())
+            if self.takes_pictures and not image.isNull():
+                self.image_pasted.emit(image)
+        else:
+            super().insertFromMimeData(source)
 
     def resizeEvent(self, event):
         side = max(24, (self.width() - self.MAX_COLUMN) // 2)
@@ -230,8 +299,39 @@ class ChapterEditor(QPlainTextEdit):
         super().resizeEvent(event)
 
 
+SNAP_WIDTHS = (25, 33, 50, 67, 75, 100)
+SNAP_REACH = 2.5  # Percent either side of a snap width that pulls the size to it
+HANDLE = 8
+SIDE_NAMES = {LEFT: "Left", CENTER: "Centre", RIGHT: "Right", FULL: "Full width"}
+
+
+@dataclass
+class _Shown:
+    """A picture on the preview page."""
+
+    line: int  # Its line in the chapter's text
+    rect: QRectF  # In the viewport
+    position: str
+
+
+@dataclass
+class _Drag:
+    pic: _Shown
+    start: QPointF
+    corner: int | None  # None moves the picture; 0-3 resize from that corner
+    now: QPointF
+    active: bool = False
+
+
 class PageView(QTextBrowser):
-    """The preview page. Pictures are scaled down to the page width."""
+    """The preview page. Pictures are scaled down to the page width, and while writing they can
+    be dragged to another paragraph or side, or resized from a corner."""
+
+    picture_clicked = Signal(int)  # Line
+    picture_placed = Signal(int, object, bool, str)  # Line, paragraph's line or None, after, side
+    picture_sized = Signal(int, int)  # Line, percent
+
+    width_changed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -239,12 +339,23 @@ class PageView(QTextBrowser):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(32)
+        self.pictures_move = False  # On in Write, where the text can be changed
+        self.selected_line: int | None = None
+        self._positions: dict[int, str] = {}
+        self._paragraphs: list[tuple[int, int, bool]] = []  # Block number, line, one block
+        self._hover: int | None = None
+        self._drag: _Drag | None = None
+        self.viewport().setMouseTracking(True)
+        self._scroll_timer = QTimer(self, interval=30)
+        self._scroll_timer.timeout.connect(self._drag_scroll)
 
     def loadResource(self, kind, url: QUrl):
         if kind == int(QTextDocument.ResourceType.ImageResource) and url.isLocalFile():
+            limit = self.text_width()
+            if url.path().lower().endswith(".svg"):
+                return self._drawn(url.toLocalFile(), limit)
             image = QImage(url.toLocalFile())
             if not image.isNull():
-                limit = max(80, int(self.viewport().width() - 2 * self.document().documentMargin()))
                 if image.width() > limit:
                     ratio = self.devicePixelRatioF()
                     image = image.scaledToWidth(
@@ -253,3 +364,271 @@ class PageView(QTextBrowser):
                     image.setDevicePixelRatio(ratio)
                 return image
         return super().loadResource(kind, url)
+
+    def text_width(self) -> int:
+        return max(80, int(self.viewport().width() - 2 * self.document().documentMargin()))
+
+    def _drawn(self, path: str, limit: int) -> QImage:
+        """An SVG drawn at the page's width, so it stays sharp at any size it is placed at."""
+        reader = QImageReader(path)
+        natural = reader.size()
+        if natural.width() < 1 or natural.height() < 1:
+            return QImage()
+        pixels = max(1, round(limit * self.devicePixelRatioF()))
+        reader.setScaledSize(
+            QSize(pixels, max(1, round(pixels * natural.height() / natural.width())))
+        )
+        image = reader.read()
+        image.setDevicePixelRatio(pixels / min(limit, natural.width()))
+        return image
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.width_changed.emit()
+
+    # ---- Pictures under the mouse ---------------------------------------------------------------
+
+    def show_chapter(self, page_html: str, positions: dict[int, str]) -> None:
+        """Sets the page. positions: each picture's line in the text and its side."""
+        self._end_drag()
+        self.setHtml(page_html)
+        self._positions = positions
+        self._paragraphs = []
+        doc = self.document()
+        block = doc.begin()
+        while block.isValid():
+            for m in reversed(list(MARK.finditer(block.text()))):
+                self._paragraphs.append((block.blockNumber(), int(m[1]), bool(m[2])))
+                cur = QTextCursor(block)
+                start = m.start() - (m.start() > 0 and block.text()[m.start() - 1] == " ")
+                cur.setPosition(block.position() + start)
+                cur.setPosition(block.position() + m.end(), cur.MoveMode.KeepAnchor)
+                cur.removeSelectedText()
+            block = block.next()
+
+    def _shown(self) -> list[_Shown]:
+        found = []
+        block = self.document().begin()
+        while block.isValid():
+            it = block.begin()
+            while not it.atEnd():
+                fmt = it.fragment().charFormat()
+                if fmt.isImageFormat() and fmt.anchorHref().startswith("picture:"):
+                    line = int(fmt.anchorHref()[8:])
+                    img = fmt.toImageFormat()
+                    res = self.document().resource(
+                        QTextDocument.ResourceType.ImageResource, QUrl(img.name())
+                    )
+                    if isinstance(res, QImage) and not res.isNull():
+                        size = res.deviceIndependentSize()
+                        w = img.width() or size.width()
+                        cur = QTextCursor(self.document())
+                        cur.setPosition(it.fragment().position())
+                        at = self.cursorRect(cur)
+                        rect = QRectF(at.x(), at.y(), w, w * size.height() / size.width())
+                        found.append(_Shown(line, rect, self._positions.get(line, "")))
+                it += 1
+            block = block.next()
+        return found
+
+    def _column(self) -> QRectF:
+        return QRectF(
+            self.document().documentMargin(), 0, self.text_width(), self.viewport().height()
+        )
+
+    @staticmethod
+    def _corners(r: QRectF) -> list[QPointF]:
+        return [r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()]
+
+    def _picture_at(self, pos: QPointF) -> tuple[_Shown | None, int | None]:
+        for pic in self._shown() if self.pictures_move else []:
+            for i, c in enumerate(self._corners(pic.rect)):
+                if abs(c.x() - pos.x()) <= HANDLE and abs(c.y() - pos.y()) <= HANDLE:
+                    return pic, i
+            if pic.rect.contains(pos):
+                return pic, None
+        return None, None
+
+    def _slots(self) -> list[tuple[float, int, bool]]:
+        """Where a picture can be dropped: (y in the viewport, paragraph's line, after it)."""
+        layout, doc = self.document().documentLayout(), self.document()
+        top = self.verticalScrollBar().value()
+        slots = []
+        for number, line, single in self._paragraphs:
+            r = layout.blockBoundingRect(doc.findBlockByNumber(number))
+            if single:
+                slots.append((r.top() - top, line, False))
+            slots.append((r.bottom() - top, line, True))
+        return slots
+
+    def _target(self) -> tuple[tuple[float, int, bool] | None, str]:
+        """The nearest gap between paragraphs, and the side for this third of the page."""
+        d = self._drag
+        slots = self._slots()
+        slot = min(slots, key=lambda s: abs(s[0] - d.now.y())) if slots else None
+        if d.pic.rect.top() <= d.now.y() <= d.pic.rect.bottom():
+            slot = None  # Still beside its own place: only the side changes
+        if d.pic.position == FULL:
+            return slot, FULL
+        col = self._column()
+        third = (d.now.x() - col.left()) / col.width() * 3
+        return slot, LEFT if third < 1 else RIGHT if third > 2 else CENTER
+
+    def _new_width(self) -> int:
+        """The width the dragged corner asks for, in percent, pulled to a round size nearby."""
+        d, col = self._drag, self._column()
+        moved = d.now.x() - d.start.x()
+        if d.corner in (0, 3):
+            moved = -moved
+        if d.pic.position not in (LEFT, RIGHT):
+            moved *= 2  # A centred picture grows on both sides
+        percent = 100 * (d.pic.rect.width() + moved) / col.width()
+        near = min(SNAP_WIDTHS, key=lambda s: abs(s - percent))
+        if abs(near - percent) <= SNAP_REACH:
+            percent = near
+        return int(max(MIN_WIDTH, min(MAX_WIDTH, round(percent))))
+
+    def _placed_rect(self, side: str, width: float, top: float, ratio: float) -> QRectF:
+        col = self._column()
+        x = {LEFT: col.left(), RIGHT: col.right() - width}.get(
+            side, col.left() + (col.width() - width) / 2
+        )
+        return QRectF(x, top, width, width * ratio)
+
+    def _end_drag(self) -> None:
+        self._drag = None
+        self._scroll_timer.stop()
+        self.viewport().unsetCursor()
+        self.viewport().update()
+
+    def _drag_scroll(self) -> None:
+        """Scrolls while a picture is held near the top or bottom edge."""
+        d = self._drag
+        if not d or not d.active or d.corner is not None:
+            return
+        y, h = d.now.y(), self.viewport().height()
+        step = -8 if y < 28 else 8 if y > h - 28 else 0
+        bar = self.verticalScrollBar()
+        before = bar.value()
+        bar.setValue(before + step)
+        d.pic.rect.translate(0, before - bar.value())
+        self.viewport().update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            pic, corner = self._picture_at(event.position())
+            if pic:
+                self._drag = _Drag(pic, event.position(), corner, event.position())
+                self.setFocus()  # So Escape can call the drag off
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        d = self._drag
+        if d is None:
+            if not event.buttons():
+                pic, corner = self._picture_at(event.position())
+                line = pic.line if pic else None
+                if line != self._hover:
+                    self._hover = line
+                    self.viewport().update()
+                if pic:
+                    shapes = (Qt.CursorShape.SizeFDiagCursor, Qt.CursorShape.SizeBDiagCursor)
+                    self.viewport().setCursor(
+                        Qt.CursorShape.OpenHandCursor if corner is None else shapes[corner % 2]
+                    )
+                    return
+            super().mouseMoveEvent(event)
+            return
+        d.now = event.position()
+        far = (d.now - d.start).manhattanLength() >= QApplication.startDragDistance()
+        if far and not d.active:
+            d.active = True
+            if d.corner is None:
+                self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                self._scroll_timer.start()
+        self.viewport().update()
+
+    def mouseReleaseEvent(self, event):
+        d = self._drag
+        if d is None or event.button() != Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event)
+            return
+        d.now = event.position()
+        if not d.active:
+            self._end_drag()
+            self.picture_clicked.emit(d.pic.line)
+        elif d.corner is not None:
+            percent = self._new_width()
+            self._end_drag()
+            self.picture_sized.emit(d.pic.line, percent)
+        else:
+            slot, side = self._target()
+            self._end_drag()
+            _y, line, after = slot or (0, None, True)
+            self.picture_placed.emit(d.pic.line, line, after, side)
+
+    def leaveEvent(self, event):
+        self._hover = None
+        self.viewport().update()
+        super().leaveEvent(event)
+
+    def keyPressEvent(self, event):
+        if self._drag and event.key() == Qt.Key.Key_Escape:
+            self._end_drag()
+            return
+        super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.pictures_move:
+            return
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        accent = QColor(theme.colors().accent)
+        d = self._drag
+        if d and d.active:
+            self._paint_drag(p, d, accent)
+            return
+        for pic in self._shown():
+            if pic.line in (self._hover, self.selected_line):
+                p.setPen(accent)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(pic.rect)
+                p.setBrush(QColor(theme.colors().paper))
+                for c in self._corners(pic.rect):
+                    p.drawRect(QRectF(c.x() - 3.5, c.y() - 3.5, 7, 7))
+
+    def _paint_drag(self, p: QPainter, d: _Drag, accent: QColor) -> None:
+        col, old = self._column(), d.pic.rect
+        ratio = old.height() / old.width()
+        if d.corner is not None:
+            percent = self._new_width()
+            box = self._placed_rect(d.pic.position, col.width() * percent / 100, old.top(), ratio)
+            label = f"{percent}%"
+        else:
+            slot, side = self._target()
+            top = slot[0] if slot else old.top()
+            box = self._placed_rect(side, old.width(), top, ratio)
+            label = SIDE_NAMES[side]
+            if slot:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(accent)
+                p.drawRect(QRectF(col.left(), top - 1, col.width(), 2))
+        fill = QColor(accent)
+        fill.setAlphaF(0.22)
+        p.setPen(accent)
+        p.setBrush(fill)
+        p.drawRect(box)
+        p.setFont(theme.ui_font(delta=-1, weight=QFont.Weight.DemiBold))
+        fm = p.fontMetrics()
+        tag = QRectF(0, 0, fm.horizontalAdvance(label) + 12, fm.height() + 4)
+        tag.moveCenter(box.center())
+        shown = QRectF(self.viewport().rect()).adjusted(2, 2, -2, -2)
+        tag.moveTop(max(shown.top(), min(tag.top(), shown.bottom() - tag.height())))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(accent)
+        p.drawRoundedRect(tag, 4, 4)
+        p.setPen(QColor("#141416"))
+        p.drawText(tag, Qt.AlignmentFlag.AlignCenter, label)

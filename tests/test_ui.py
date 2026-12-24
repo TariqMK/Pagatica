@@ -3,7 +3,10 @@
 import subprocess
 import sys
 
+from PySide6.QtWidgets import QLabel
+
 from pagatica.book import Book, Chapter
+from pagatica.check import ERROR, Issue
 
 
 def ids(window):
@@ -148,7 +151,7 @@ def test_check_report_sorts_issues_and_goes_stale_after_an_edit(window):
         Issue(WARNING, "This chapter is empty.", "One"),
         Issue(WARNING, "Points to a missing file: a.png.", "chapter-001.xhtml"),
     ]
-    window.on_check_finished((issues, True))
+    window.on_check_finished((issues, True, "EPUBCheck 5.4.0"))
     assert window._area(issues[0]) == "cover"
     assert window._area(issues[1]) == "chapter"
     assert window._area(issues[2]) == "file"
@@ -189,7 +192,7 @@ def test_check_results_reach_the_window_on_the_main_thread(window, qapp):
     show = window.show_check_result
     window.show_check_result = lambda: (threads.append(QThread.currentThread()), show())
     window.run_check()
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60  # The first check unpacks EPUBCheck
     while window._checking and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.01)
@@ -208,16 +211,39 @@ def test_opening_a_book_never_marks_it_edited(window):
     assert not window.isWindowModified()
 
 
+def test_another_books_problems_are_never_shown(window, monkeypatch):
+    shown = []
+    monkeypatch.setattr(window, "show_check_result", lambda: shown.append(window._check))
+    monkeypatch.setattr(window, "run_check", lambda: None)
+    window.stage = "check"
+    window.check_list.addWidget(QLabel("The book has no chapters."))
+    window._checking, window._check_started_rev = True, window._rev  # The empty first book
+    window.load_book(Book(title="T", chapters=[Chapter("One", "text")]), None)
+    assert window.check_list.count() == 0
+    window.on_check_done(([Issue(ERROR, "The book has no chapters.")], False, ""))
+    assert shown == [] and not window._checking
+
+
+def test_closing_always_stops_the_check(window):
+    window.load_book(Book(title="T", chapters=[Chapter("One", "text")]), None)
+    window.set_stage("check")
+    worker = window._check_worker
+    window._checking = False  # Even if the window thinks no check is running
+    window.setWindowModified(False)
+    window.close()
+    assert worker._cancel.is_set()
+
+
 def test_opening_a_book_replaces_the_last_check(window, qapp):
     import time
 
     from pagatica.check import WARNING, Issue
 
     window.set_stage("check")
-    window.on_check_finished(([Issue(WARNING, "Old book")], False))
+    window.on_check_finished(([Issue(WARNING, "Old book")], False, ""))
     window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "some text")]), None)
     assert window._check is None or window._check[0] != [Issue(WARNING, "Old book")]
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60  # The first check unpacks EPUBCheck
     while not window._check_fresh() and time.monotonic() < deadline:
         qapp.processEvents()
         time.sleep(0.01)

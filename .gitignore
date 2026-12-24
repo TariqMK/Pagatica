@@ -51,4 +51,7 @@ GEMINI.md
 .github/instructions/
 .github/prompts/
 .mcp.json
+# Made by scripts/bundle_tools.py and scripts/third_party_licences.py
 pagatica/assets/THIRD-PARTY-LICENSES.txt
+pagatica/assets/spelling/
+pagatica/assets/epubcheck.zip

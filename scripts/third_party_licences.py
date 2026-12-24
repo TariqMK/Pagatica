@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 import sysconfig
+import zipfile
 from importlib import metadata
 from pathlib import Path
 
@@ -15,7 +16,7 @@ OUT = ROOT / "pagatica" / "assets" / "THIRD-PARTY-LICENSES.txt"
 RULE = "=" * 78
 
 # Python packages that ship their licence text in their metadata.
-PACKAGES = ["Markdown", "truststore"]
+PACKAGES = ["Markdown", "truststore", "chunspell"]
 
 
 def package_section(name: str) -> str:
@@ -67,6 +68,57 @@ def fonts_section() -> str:
     return "Book fonts (SIL Open Font License 1.1)\n\n" + f"\n\n{'-' * 78}\n\n".join(parts)
 
 
+def _notice(data: bytes) -> str:
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return data.decode(encoding).strip()
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin-1").strip()
+
+
+def dictionaries_section() -> str:
+    """The notices packed with each spelling dictionary. The same text is printed once."""
+    texts: dict[str, list[str]] = {}
+    for pack in sorted((ROOT / "pagatica" / "assets" / "spelling").glob("*.zip")):
+        with zipfile.ZipFile(pack) as zf:
+            notices = [n for n in zf.namelist() if n.startswith("LICENCE-")]
+            if not notices:
+                raise SystemExit(f"No licence in {pack.name}")
+            for n in notices:
+                texts.setdefault(_notice(zf.read(n)), []).append(pack.stem)
+    if not texts:
+        raise SystemExit("No dictionaries found. Run scripts/bundle_tools.py first")
+    parts = [f"Dictionary: {', '.join(names)}\n\n{text}" for text, names in texts.items()]
+    return (
+        "Spelling dictionaries, unchanged, from "
+        "https://github.com/LibreOffice/dictionaries and (Welsh) "
+        "https://github.com/techiaith/hunspell-cy\n\n" + f"\n\n{'-' * 78}\n\n".join(parts)
+    )
+
+
+def epubcheck_section() -> str:
+    """EPUBCheck with its libraries, and the Java it runs on."""
+    pack = ROOT / "pagatica" / "assets" / "epubcheck.zip"
+    if not pack.is_file():
+        raise SystemExit("epubcheck.zip not found. Run scripts/bundle_tools.py first")
+    texts: dict[str, list[str]] = {}
+    with zipfile.ZipFile(pack) as zf:
+        for name in zf.namelist():
+            own = "/" not in name and name.endswith(".txt") and "CHANGELOG" not in name
+            if own or name.startswith(("licenses/", "java/legal/")) or name == "java/NOTICE":
+                texts.setdefault(_notice(zf.read(name)), []).append(name)
+    if not any(n.startswith("java/legal/") for names in texts.values() for n in names):
+        raise SystemExit("Java's licence files aren't in epubcheck.zip")
+    parts = [f"{', '.join(names)}\n\n{text}" for text, names in texts.items()]
+    return (
+        "EPUBCheck (BSD 3-Clause), its libraries, and Eclipse Temurin Java "
+        "(GNU GPL v2 with the Classpath Exception)\n"
+        "Source code: https://github.com/w3c/epubcheck and https://github.com/adoptium/jdk25u\n\n"
+        + f"\n\n{'-' * 78}\n\n".join(parts)
+    )
+
+
 def main() -> int:
     lucide = (ROOT / "pagatica" / "assets" / "icons" / "LICENSE.txt").read_text(encoding="utf-8")
     sections = [
@@ -76,6 +128,8 @@ def main() -> int:
         python_section(),
         "Lucide icons (ISC License)\n\n" + lucide.strip(),
         fonts_section(),
+        dictionaries_section(),
+        epubcheck_section(),
     ]
     OUT.write_text(f"\n\n{RULE}\n\n".join(sections) + "\n", encoding="utf-8")
     print(f"Wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size:,} bytes)")

@@ -5,14 +5,17 @@ from __future__ import annotations
 import html
 import logging
 import re
+from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSize, Qt, QTime, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QEvent, QSize, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QDesktopServices,
     QFont,
+    QImage,
+    QImageReader,
     QKeySequence,
     QUndoCommand,
     QUndoStack,
@@ -47,7 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, app_log, formatting, update_check
+from .. import APP_NAME, app_log, formatting, matter, pictures, update_check
 from ..book import (
     IMPORT_SUFFIXES,
     MARKDOWN,
@@ -56,6 +59,7 @@ from ..book import (
     Book,
     Chapter,
     ProjectError,
+    chapter_labels,
     count_words,
     import_chapter,
     load_project,
@@ -67,11 +71,14 @@ from ..convert import chapter_body
 from ..feedback import report_url
 from ..fonts import DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY, FONTS, get_font
 from ..paths import file_manager_name
+from ..recovery import Recovery
 from ..settings import Settings, SettingsStore, add_recent
 from ..styles import STYLES, get_style, preview_css
 from . import theme
 from .cards import (
     CHAPTER_EXCERPT,
+    CHAPTER_MISSING,
+    CHAPTER_NUMBER,
     ChapterCardDelegate,
     FontCard,
     LengthBar,
@@ -82,6 +89,9 @@ from .cards import (
     status_dot,
 )
 from .dialogs import AboutDialog, LogPathDialog, TextDialog, third_party_text
+from .find_bar import FindBar, Finder
+from .picture_bar import PictureBar
+from .spell import SpellCheck
 from .widgets import (
     CHAPTER_ID,
     CHAPTER_WORDS,
@@ -89,6 +99,7 @@ from .widgets import (
     CoverView,
     MarkdownHighlighter,
     PageView,
+    picture_files,
 )
 from .workers import CheckWorker, ExportWorker, UpdateWorker, start
 
@@ -104,6 +115,8 @@ LANGUAGES = [
 ]  # fmt: skip
 IMPORT_FILTER = "Markdown and text (*.md *.markdown *.mdown *.mkd *.txt *.text);;All files (*)"
 PROJECT_FILTER = f"Pagatica projects (*{PROJECT_SUFFIX});;All files (*)"
+RECOVERY_MS = 10_000  # Unsaved changes are never older than this in the recovery copy
+PICTURE_FILTER = f"Pictures ({' '.join('*' + ext for ext in pictures.IMAGE_TYPES)})"
 COVER_FILTER = "Pictures (*.jpg *.jpeg *.png);;All files (*)"
 
 
@@ -190,6 +203,8 @@ class MainWindow(QMainWindow):
         self._rev = 0  # Goes up with every change, so a check knows if it is out of date
         self._check = None  # (issues, built, rev, time) of the last check
         self._checking = False
+        self._check_worker = None
+        self._epubcheck = ""
         self._last_export = ""
 
         theme.set_appearance(settings.appearance)
@@ -205,8 +220,17 @@ class MainWindow(QMainWindow):
         self.words_timer = QTimer(self, singleShot=True, interval=400)
         self.words_timer.timeout.connect(self.refresh_counts)
 
+        self.picture_folder = ""  # Where the last picture came from, until the app closes
+        self._picture_edit = None  # The last change from the picture bar, to join undo steps
+
+        self.recovery = Recovery(store.data_dir)
+        self.recovery_timer = QTimer(self, singleShot=True, interval=RECOVERY_MS)
+        self.recovery_timer.timeout.connect(self.write_recovery)
+
         self._build_actions()
         self._build_ui()
+        self.finder = Finder(self, self.find_bar)
+        self.spell = SpellCheck(self, store.data_dir)
         self._build_menus()
         self.apply_theme()
         QApplication.styleHints().colorSchemeChanged.connect(lambda _s: self.apply_theme())
@@ -261,6 +285,16 @@ class MainWindow(QMainWindow):
 
         self.undo_action = self.undo_stack.createUndoAction(self, "Undo")
         self.redo_action = self.undo_stack.createRedoAction(self, "Redo")
+        self.find_action = a("Find and Replace…", lambda: self.finder.open(), K.Find)
+        self.find_next_action = a("Find Next", lambda: self.find_step(1), K.FindNext)
+        self.find_previous_action = a("Find Previous", lambda: self.find_step(-1), K.FindPrevious)
+        self.spelling_action = a("Check Spelling While Typing", self.toggle_spelling)
+        self.spelling_action.setCheckable(True)
+        self.spelling_action.setChecked(self.settings.check_spelling)
+        self.page_actions = {
+            key: a(page.name, lambda _c=False, k=key: self.add_page(k))
+            for key, page in matter.PAGES.items()
+        }
 
         self.add_action = a(
             "New Chapter",
@@ -373,6 +407,7 @@ class MainWindow(QMainWindow):
             "separator-horizontal",
         )
         self.link_action = a("Link…", self.insert_link, "Ctrl+K", "link")
+        self.picture_action = a("Picture…", self.insert_picture, "Ctrl+Shift+P", "image")
         self.format_actions = [
             self.bold_action,
             self.italic_action,
@@ -382,6 +417,7 @@ class MainWindow(QMainWindow):
             self.numbers_action,
             self.break_action,
             self.link_action,
+            self.picture_action,
         ]
         for act in self.format_actions:
             tip = act.text().rstrip("…")
@@ -403,6 +439,10 @@ class MainWindow(QMainWindow):
 
         edit = bar.addMenu("&Edit")
         edit.addActions([self.undo_action, self.redo_action])
+        edit.addSeparator()
+        edit.addActions([self.find_action, self.find_next_action, self.find_previous_action])
+        edit.addSeparator()
+        edit.addAction(self.spelling_action)
 
         fmt = bar.addMenu("F&ormat")
         fmt.addActions([self.bold_action, self.italic_action])
@@ -411,10 +451,14 @@ class MainWindow(QMainWindow):
         fmt.addSeparator()
         fmt.addActions([self.quote_action, self.bullets_action, self.numbers_action])
         fmt.addSeparator()
-        fmt.addActions([self.break_action, self.link_action])
+        fmt.addActions([self.break_action, self.link_action, self.picture_action])
 
         book = bar.addMenu("&Book")
-        book.addActions([self.details_action, self.add_action, self.remove_action])
+        book.addActions([self.details_action, self.add_action])
+        self.page_menu = book.addMenu("Add Page")
+        self._fill_page_menu(self.page_menu)
+        self.page_tile.setMenu(self.page_menu)
+        book.addAction(self.remove_action)
         book.addSeparator()
         book.addActions([self.up_action, self.down_action])
         book.addSeparator()
@@ -485,6 +529,11 @@ class MainWindow(QMainWindow):
         self.page = PageView()
         self.page.setObjectName("page")
         self.page.setAccessibleName("Reader preview")
+        self.page.anchorClicked.connect(self.on_preview_link)
+        self.page.picture_clicked.connect(self.select_picture)
+        self.page.picture_placed.connect(self.on_picture_dragged)
+        self.page.picture_sized.connect(self.on_picture_resized)
+        self.page.width_changed.connect(self.preview_timer.start)
         self.reader = ReaderView(self.page)
         self.reader.device_changed.connect(self.on_device_changed)
         self.reader.text_size_changed.connect(self.on_text_size_changed)
@@ -570,6 +619,16 @@ class MainWindow(QMainWindow):
             tile.setIconSize(QSize(18, 18))
             tile.setCursor(Qt.CursorShape.PointingHandCursor)
             tiles.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.page_tile = QToolButton(objectName="tile")
+        self.page_tile.setText("Add\npage")
+        self.page_tile.setToolTip("Add a title page, a dedication or another page")
+        self.page_tile.setAccessibleName("Add Page")
+        self.page_tile.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.page_tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        self.page_tile.setFixedSize(ChapterCardDelegate.CARD)
+        self.page_tile.setIconSize(QSize(18, 18))
+        self.page_tile.setCursor(Qt.CursorShape.PointingHandCursor)
+        tiles.insertWidget(1, self.page_tile, 0, Qt.AlignmentFlag.AlignVCenter)
         s.addWidget(self.strip_tiles)
         s.addStretch(1)
 
@@ -632,6 +691,9 @@ class MainWindow(QMainWindow):
         self.format_row.addWidget(self.format_bar)
         self.format_row.addStretch()
         layout.addWidget(bar_row)
+        self.find_bar = FindBar()
+        self.find_bar.hide()
+        layout.addWidget(self.find_bar)
 
         self.title_row = QHBoxLayout()
         self.title_row.setContentsMargins(28, 22, 28, 0)
@@ -645,7 +707,20 @@ class MainWindow(QMainWindow):
         self.editor.column_changed.connect(self.on_column_changed)
         self.editor.textChanged.connect(self.on_text_changed)
         self.editor.cursorPositionChanged.connect(self.refresh_heading_button)
+        self.editor.cursorPositionChanged.connect(self.refresh_picture_bar)
+        # Queued: a drop must finish before the text changes or a message opens.
+        queued = Qt.ConnectionType.QueuedConnection
+        self.editor.pictures_added.connect(self.add_pictures, queued)
+        self.editor.image_pasted.connect(self.paste_image, queued)
         layout.addWidget(self.editor, 1)
+
+        self.picture_bar = PictureBar()
+        self.picture_bar.changed.connect(self.on_picture_changed)
+        self.picture_bar.move_requested.connect(self.move_picture)
+        self.picture_bar.replace_requested.connect(self.replace_picture)
+        self.picture_bar.remove_requested.connect(self.remove_picture)
+        self.picture_bar.hide()
+        layout.addWidget(self.picture_bar)
 
         footer = QFrame(objectName="editorFooter")
         row = QHBoxLayout(footer)
@@ -656,8 +731,16 @@ class MainWindow(QMainWindow):
         self.format_combo.setToolTip("How Pagatica reads this chapter's text")
         self.format_combo.activated.connect(self.on_format_changed)
         self.saved_label = _label("", "meta")
+        self.picture_warning = QPushButton(objectName="warning")
+        self.picture_warning.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.picture_warning.clicked.connect(self.go_to_missing_picture)
+        self.picture_warning.hide()
         row.addWidget(self.format_combo)
+        row.addWidget(self.picture_warning)
         row.addStretch()
+        self.spelling_label = _label("", "meta")
+        row.addWidget(self.spelling_label)
+        row.addSpacing(12)
         row.addWidget(self.saved_label)
         layout.addWidget(footer)
         return card
@@ -689,7 +772,7 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addActions([self.quote_action, self.bullets_action, self.numbers_action])
         bar.addSeparator()
-        bar.addActions([self.break_action, self.link_action])
+        bar.addActions([self.break_action, self.link_action, self.picture_action])
         return bar
 
     def _build_empty(self) -> QWidget:
@@ -841,8 +924,8 @@ class MainWindow(QMainWindow):
         sv.addWidget(self.check_time)
         sv.addWidget(
             _label(
-                "Pagatica checks the common problems. It is not a full EPUBCheck, and a store "
-                "may run stricter checks.",
+                "Pagatica checks the book, then runs EPUBCheck, the official EPUB checker many "
+                "stores use. A store may still have rules of its own.",
                 "meta",
                 wrap=True,
             )
@@ -1026,6 +1109,7 @@ class MainWindow(QMainWindow):
         }
         self.stage_stack.setCurrentWidget(pages[key])
         self.export_button.setVisible(key != "publish")
+        self.page.pictures_move = key == "write"
         if key == "write":
             self.write_slot_layout.addWidget(self.reader)
             self.reader.setVisible(self.preview_action.isChecked())
@@ -1118,6 +1202,17 @@ class MainWindow(QMainWindow):
             #strip {{ background: {c.strip}; border-bottom: 1px solid {c.hair}; }}
             #vrule {{ background: {c.hair}; }}
             #chapterStrip {{ background: transparent; border: none; }}
+            #pictureBar {{ background: {c.bar}; border-top: 1px solid {c.hair}; }}
+            #pictureBar QPushButton#small {{ padding: 4px 9px; }}
+            #fieldLabel[missing="true"] {{ color: {c.error}; }}
+            #warning {{ background: transparent; border: 1px solid transparent; color: {c.error};
+                padding: 2px 6px; }}
+            #warning:hover {{ background: {tool_hover}; }}
+            #warning:focus {{ border-color: {c.accent}; }}
+            #tile::menu-indicator {{ image: none; width: 0; }}
+            #findBar {{ background: {c.bar}; border-bottom: 1px solid {c.hair}; }}
+            #findBar QPushButton#small {{ padding: 5px 10px; }}
+            #findBar QCheckBox {{ color: {c.ink2}; }}
             #tile {{ border: 1px dashed {c.line}; border-radius: 6px; background: transparent; }}
             #tile:hover {{ border-color: {c.muted}; background: {tool_hover}; }}
             #editorCard {{ background: {c.card}; border: 1px solid {c.hair}; border-radius: 12px; }}
@@ -1192,6 +1287,8 @@ class MainWindow(QMainWindow):
         self.heading_button.setIcon(theme.icon("heading", c.ink2, size=16))
         self.add_tile.setIcon(self.add_action.icon())
         self.import_tile.setIcon(self.import_action.icon())
+        self.page_tile.setIcon(theme.icon("book-open", c.ink2))
+        self.finder.changed()
         self.highlighter.rehighlight()
         for w in (self.strip_cover, self.big_cover, self.reader.frame):
             w.update()
@@ -1210,6 +1307,12 @@ class MainWindow(QMainWindow):
             return  # Loading a book is not an edit
         if dirty:
             self._rev += 1
+            if not self.recovery_timer.isActive():
+                self.recovery_timer.start()
+        else:
+            self.recovery_timer.stop()
+            self.recovery.clear()
+            self.recovery.opened(self.project_path)
         self.setWindowModified(dirty)
         self.refresh_saved()
 
@@ -1221,6 +1324,55 @@ class MainWindow(QMainWindow):
         else:
             text = "Saved" if self.project_path else ""
         self.saved_label.setText(text)
+        self.saved_label.setToolTip("")
+
+    def write_recovery(self):
+        if self.isWindowModified() and self.recovery.write(self.book, self.project_path):
+            self.saved_label.setToolTip(
+                f"Recovery copy kept at {QTime.currentTime().toString('HH:mm')}. "
+                "Pagatica offers it if it closes before you save."
+            )
+
+    def offer_recovery(self):
+        """After a crash: offers the newest changes that were never saved."""
+        for found in self.recovery.find():
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle("Recover Changes")
+            when = found.saved_at.strftime("%d %B, %H:%M").lstrip("0")
+            box.setText(f"Recover unsaved changes to “{found.book.display_title()}”?")
+            more = f"Pagatica closed before they were saved. They are from {when}."
+            if found.project_changed:
+                more += " The project file has changed since, so they open as a new book."
+            elif found.project:
+                more += " Your project file stays as it is until you save."
+            box.setInformativeText(more)
+            yes = box.addButton("Recover", QMessageBox.ButtonRole.AcceptRole)
+            no = box.addButton("Don't Recover", QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton("Ask Me Later", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(yes)
+            box.exec()
+            if box.clickedButton() is no:
+                self.recovery.discard(found)
+                continue
+            if box.clickedButton() is yes and self.maybe_save():
+                self.recover(found)
+                return
+            found.lock.unlock()
+
+    def recover(self, found):
+        log.info("Recovered unsaved changes from %s", found.path.name)
+        self.load_book(found.book, None if found.project_changed else found.project)
+        self.set_dirty()
+        if self.recovery.write(self.book, self.project_path):  # Now this window's own copy
+            found.path.unlink(missing_ok=True)
+        found.lock.unlock()
+
+    def say(self, message: str):
+        """A short note at the bottom of the window."""
+        self.statusBar().show()
+        self.statusBar().showMessage(message, 8000)
+        QTimer.singleShot(8000, self.statusBar().hide)
 
     def update_title(self):
         self.setWindowTitle(f"{self.book.display_title()}[*]")
@@ -1229,7 +1381,7 @@ class MainWindow(QMainWindow):
     def load_book(self, book: Book, path: Path | None):
         self._opening = True
         self._rev += 1  # A different book: any check is out of date
-        self._check = None
+        self._clear_report()
         self._loading = True
         self.book, self.project_path = book, path
         self.undo_stack.clear()
@@ -1246,6 +1398,7 @@ class MainWindow(QMainWindow):
         self.update_title()
         self._opening = False
         self.set_dirty(False)
+        self.spell.refresh()
         if self.stage == "check":
             self.run_check()
 
@@ -1267,6 +1420,7 @@ class MainWindow(QMainWindow):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             lst.addItem(item)
         lst.blockSignals(False)
+        self.refresh_cards()
         lst.setMaximumWidth(max(1, lst.count()) * (ChapterCardDelegate.CARD.width() + 12) + 6)
         if select_id and self.chapter(select_id):
             self.select_chapter(select_id)
@@ -1298,6 +1452,7 @@ class MainWindow(QMainWindow):
         self.highlighter.enabled = ch.format == MARKDOWN
         self.highlighter.rehighlight()
         self._loading = False
+        self.finder.changed()
         self.refresh_format_actions()
         self.write_body.setCurrentWidget(self.editor_page)
         self.refresh_counts()
@@ -1353,7 +1508,11 @@ class MainWindow(QMainWindow):
         ch = self.chapter(self.current_id)
         if not ch:
             return
-        ch.text = self.editor.toPlainText()
+        text = self.editor.toPlainText()
+        if text == ch.text:
+            return  # Qt also signals when only the highlighting changed
+        ch.text = text
+        self.finder.changed()
         self.set_dirty()
         self.preview_timer.start()
         self.words_timer.start()
@@ -1372,6 +1531,25 @@ class MainWindow(QMainWindow):
             self.set_dirty()
             self.refresh_preview()
 
+    # ---- Finding and spelling ---------------------------------------------------------------
+
+    def find_step(self, way: int):
+        if self.finder.is_open():
+            self.finder.step(way)
+        else:
+            self.finder.open()
+
+    def toggle_spelling(self, on: bool):
+        self.settings.check_spelling = on
+        self.spell.refresh()
+
+    def refresh_spelling_label(self):
+        names = self.spell.names
+        text = ""
+        if self.settings.check_spelling and not names:
+            text = "No spelling dictionary for this language"
+        self.spelling_label.setText(text)
+
     # ---- Formatting -------------------------------------------------------------------------
 
     def on_column_changed(self, side: int):
@@ -1384,6 +1562,8 @@ class MainWindow(QMainWindow):
         for act in self.format_actions:
             act.setEnabled(on)
         self.heading_button.setEnabled(on)
+        self.editor.takes_pictures = bool(ch) and ch.format == MARKDOWN
+        self.refresh_picture_bar()
         self.format_bar.setToolTip("" if on else "Formatting is for Markdown chapters")
         self.refresh_heading_button()
 
@@ -1417,7 +1597,7 @@ class MainWindow(QMainWindow):
             self._apply_edit(text, formatting.insert_link(text, start, end, url))
         self.editor.setFocus()
 
-    def _apply_edit(self, old: str, edit: formatting.Edit):
+    def _apply_edit(self, old: str, edit: formatting.Edit, focus: bool = True, join: bool = False):
         """Replaces only the part that changed, as one step for the editor's undo."""
         new = edit.text
         lead = 0
@@ -1428,7 +1608,10 @@ class MainWindow(QMainWindow):
         while trail < limit - lead and old[-1 - trail] == new[-1 - trail]:
             trail += 1
         cur = self.editor.textCursor()
-        cur.beginEditBlock()
+        if join:
+            cur.joinPreviousEditBlock()
+        else:
+            cur.beginEditBlock()
         if old != new:
             cur.setPosition(_qt_pos(old, lead))
             cur.setPosition(_qt_pos(old, len(old) - trail), cur.MoveMode.KeepAnchor)
@@ -1437,8 +1620,227 @@ class MainWindow(QMainWindow):
         cur.setPosition(_qt_pos(new, edit.end), cur.MoveMode.KeepAnchor)
         cur.endEditBlock()
         self.editor.setTextCursor(cur)
-        self.editor.setFocus()
+        if focus:
+            self.editor.setFocus()
         self.refresh_heading_button()
+        self.refresh_picture_bar()
+
+    # ---- Pictures ---------------------------------------------------------------------------
+
+    def _markdown_chapter(self) -> Chapter | None:
+        ch = self.chapter(self.current_id)
+        return ch if ch and ch.format == MARKDOWN else None
+
+    def _choose_pictures(self, title: str, many: bool) -> list[Path]:
+        ch = self._markdown_chapter()
+        folder = self.picture_folder
+        if not folder and ch and ch.base_dir and ch.base_dir.is_dir():
+            folder = str(ch.base_dir)
+        pick = QFileDialog.getOpenFileNames if many else QFileDialog.getOpenFileName
+        names, _ = pick(self, title, folder or self.start_folder(), PICTURE_FILTER)
+        paths = [Path(n) for n in (names if many else [names]) if n]
+        if paths:
+            self.picture_folder = str(paths[0].parent)
+        return self._readable(paths)
+
+    def _readable(self, paths: list[Path]) -> list[Path]:
+        """Leaves out files that aren't pictures the book can use, and says which."""
+        good = [
+            p
+            for p in paths
+            if p.suffix.lower() in pictures.IMAGE_TYPES and QImageReader(str(p)).canRead()
+        ]
+        bad = [p.name for p in paths if p not in good]
+        if bad:
+            log.warning("Pictures that can't be read: %d", len(bad))
+            QMessageBox.warning(
+                self, "Picture", "Can't read these as pictures:\n\n" + "\n".join(bad[:12])
+            )
+        return good
+
+    def insert_picture(self):
+        if self._markdown_chapter():
+            self.place_pictures(self._choose_pictures("Insert Picture", many=True))
+
+    def add_pictures(self, paths: list):
+        self.place_pictures(self._readable(paths))
+
+    def place_pictures(self, paths: list[Path]):
+        """Puts pictures at the cursor, centred, and opens the picture bar on the last one."""
+        ch = self._markdown_chapter()
+        if not ch or not paths:
+            return
+        pics = [
+            pictures.Picture(pictures.source_for(p, ch.base_dir), position=pictures.CENTER)
+            for p in paths
+        ]
+        text, start, _end = self._selection()
+        self._apply_edit(text, pictures.insert(text, start, pics))
+        log.info("Inserted %d picture(s)", len(pics))
+        self._picture_edit = None
+        self._show_picture_in_preview()
+
+    def paste_image(self, image: QImage):
+        """Saves a copied picture as a file next to the chapter, then places it."""
+        ch = self._markdown_chapter()
+        if not ch:
+            return
+        if ch.base_dir is None:
+            box = QMessageBox(self)
+            box.setWindowTitle("Paste Picture")
+            box.setText("Save the book before you paste a picture.")
+            box.setInformativeText("Pagatica keeps pasted pictures in a folder beside the book.")
+            save = box.addButton("Save…", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is not save or not self.save() or ch.base_dir is None:
+                return
+        folder = ch.base_dir / "pictures"
+        n = 1
+        while (path := folder / f"pasted-{n}.png").exists():
+            n += 1
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            saved = image.save(str(path), "PNG")
+        except OSError:
+            saved = False
+        if not saved:
+            log.warning("Pasted picture not saved to %s", path)
+            QMessageBox.warning(self, "Paste Picture", f"Can't save the picture in {folder}.")
+            return
+        log.info("Saved a pasted picture to %s", path)
+        self.place_pictures([path])
+
+    def _picture_here(self) -> tuple[str, int, pictures.Picture | None]:
+        text = self.editor.toPlainText()
+        pos = _py_index(text, self.editor.textCursor().position())
+        return text, pos, pictures.picture_at(text, pos) if self._markdown_chapter() else None
+
+    def refresh_picture_bar(self):
+        if self._loading:
+            return
+        text, pos, pic = self._picture_here()
+        was_hidden = self.picture_bar.isHidden()
+        self.picture_bar.setVisible(pic is not None)
+        self.page.selected_line = self.editor.textCursor().blockNumber() if pic else None
+        self.page.viewport().update()
+        if pic is None:
+            return
+        path = pictures.path_for(pic.src, self._markdown_chapter().base_dir)
+        self.picture_bar.show_picture(
+            pic,
+            path.name if path else pic.src[:80],
+            path is None or not path.is_file(),
+            pictures.can_move(text, pos, -1),
+            pictures.can_move(text, pos, 1),
+        )
+        if was_hidden:  # The bar takes room from the editor and could cover the line
+            QTimer.singleShot(0, self.editor.ensureCursorVisible)
+
+    def on_picture_changed(self, field: str, value):
+        text, pos, pic = self._picture_here()
+        if pic is None:
+            return
+        new = replace(pic, **{field: value})
+        if field == "width" and not new.position:
+            new = replace(new, position=pictures.CENTER)
+        # Dragging the slider or typing a caption is one undo step, not one for each move.
+        doc = self.editor.document()
+        join = field != "position" and self._picture_edit == (field, doc.revision())
+        self._apply_edit(text, pictures.update(text, pos, new), focus=False, join=join)
+        self._picture_edit = (field, doc.revision())
+
+    def move_picture(self, step: int):
+        text, pos, pic = self._picture_here()
+        if pic:
+            self._apply_edit(text, pictures.move(text, pos, step), focus=False)
+            self._show_picture_in_preview()
+
+    def replace_picture(self):
+        ch = self._markdown_chapter()
+        if not ch or not self._picture_here()[2]:
+            return
+        paths = self._choose_pictures("Choose Picture", many=False)
+        if paths:
+            self.on_picture_changed("src", pictures.source_for(paths[0], ch.base_dir))
+
+    def remove_picture(self):
+        text, pos, pic = self._picture_here()
+        if pic:
+            self._apply_edit(text, pictures.remove(text, pos))
+
+    def _show_picture_in_preview(self):
+        self.refresh_preview()
+        self.page.scrollToAnchor(f"picture-{self.editor.textCursor().blockNumber()}")
+
+    def on_preview_link(self, url: QUrl):
+        """A click on a picture in the preview selects it in the text, with its controls."""
+        if url.scheme() != "picture" or self.stage != "write" or not self.current_id:
+            return
+        self.select_picture(int(url.path()))
+
+    def select_picture(self, line: int):
+        block = self.editor.document().findBlockByNumber(line)
+        if block.isValid():
+            self._put_cursor(block.position())
+
+    def on_picture_dragged(self, line: int, target: int | None, after: bool, side: str):
+        if self._markdown_chapter():
+            text = self.editor.toPlainText()
+            self._apply_edit(text, pictures.place(text, line, target, after, side))
+            self.refresh_preview()
+
+    def on_picture_resized(self, line: int, percent: int):
+        self.select_picture(line)
+        text, pos, pic = self._picture_here()
+        if pic is None:
+            return
+        side = pic.position or pictures.CENTER
+        if side == pictures.FULL and percent < pictures.MAX_WIDTH:
+            side = pictures.CENTER
+        self._apply_edit(
+            text, pictures.update(text, pos, replace(pic, position=side, width=percent))
+        )
+        self.refresh_preview()
+
+    def _put_cursor(self, qt_pos: int):
+        cur = self.editor.textCursor()
+        cur.setPosition(qt_pos)
+        self.editor.setTextCursor(cur)
+        self.editor.centerCursor()
+        self.editor.setFocus()
+
+    def _missing_pictures(self, ch: Chapter) -> list[tuple[int, str]]:
+        return pictures.missing(ch.text, ch.base_dir) if ch.format == MARKDOWN else []
+
+    def refresh_missing_pictures(self):
+        """Marks each chapter card, and the editor's footer, while a picture's file is missing."""
+        for row, ch in enumerate(self.book.chapters):
+            item = self.chapter_list.item(row)
+            if not item:
+                continue
+            gone = self._missing_pictures(ch)
+            tip = f"{ch.title or 'Untitled chapter'} · {ch.word_count():,} words"
+            if gone:
+                tip += "\nPictures not found: " + ", ".join(name for _pos, name in gone[:6])
+            item.setData(CHAPTER_MISSING, len(gone))
+            item.setToolTip(tip)
+            if ch.id == self.current_id:
+                n = len(gone)
+                self.picture_warning.setText(
+                    f"Picture not found: {gone[0][1]}" if n == 1 else f"{n} pictures not found"
+                )
+                self.picture_warning.setToolTip(
+                    "Readers won't see this. Select to go to it.\n"
+                    + "\n".join(name for _pos, name in gone[:12])
+                )
+                self.picture_warning.setVisible(n > 0)
+
+    def go_to_missing_picture(self):
+        ch = self.chapter(self.current_id)
+        gone = self._missing_pictures(ch) if ch else []
+        if gone:
+            self._put_cursor(_qt_pos(ch.text, gone[0][0]))
 
     def on_details_edited(self, *_):
         if self._loading:
@@ -1453,6 +1855,18 @@ class MainWindow(QMainWindow):
         self.update_title()
         self.set_dirty()
         self.preview_timer.start()
+        self.spell.timer.start()
+
+    def refresh_cards(self):
+        """Every card's words, opening and number, after a change to more than one chapter."""
+        n = 0
+        for row, ch in enumerate(self.book.chapters):
+            item = self.chapter_list.item(row)
+            n += not ch.kind
+            if item:
+                item.setData(CHAPTER_WORDS, ch.word_count())
+                item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+                item.setData(CHAPTER_NUMBER, "" if ch.kind else str(n))
 
     def refresh_counts(self):
         chapters = self.book.chapters
@@ -1465,20 +1879,20 @@ class MainWindow(QMainWindow):
             if item:
                 item.setData(CHAPTER_WORDS, words)
                 item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
-                item.setToolTip(f"{ch.title or 'Untitled chapter'} · {words:,} words")
             before = sum(c.word_count() for c in chapters[:idx])
             start = round(100 * before / total) if total else 0
             self.chapter_heading.setText(
-                f"Chapter {idx + 1} of {len(chapters)} · {ch.title or 'Untitled chapter'}"
+                f"{self._place_name(idx)} · {ch.title or 'Untitled chapter'}"
             )
             self.chapter_meta.setText(
                 f"{words:,} word{'s' if words != 1 else ''} · {reading_time(words)}"
                 f" · starts at {start}%"
             )
         else:
-            n = len(chapters)
+            n = self._chapter_count()
             self.chapter_heading.setText(self.book.display_title())
             self.chapter_meta.setText(f"{n} chapter{'s' if n != 1 else ''} · {total:,} words")
+        self.refresh_missing_pictures()
         # With no chapters the strip shows only the cover and the title: the empty page below
         # says what to do and offers the same two actions.
         for part in (self.strip_rule, self.chapter_list, self.strip_tiles, self.chapter_meta):
@@ -1491,13 +1905,23 @@ class MainWindow(QMainWindow):
             [(c.id, c.title, c.word_count()) for c in chapters], self.current_id
         )
         self.length_caption.setText(
-            f"{len(chapters)} chapters · {total:,} words · {reading_time(total)} to read."
+            f"{self._chapter_count()} chapters · {total:,} words · {reading_time(total)} to read."
             " Select a chapter to show it on the reader."
             if chapters
             else "Chapters appear here as you add them."
         )
         if self.stage == "publish":
             self.refresh_publish()
+
+    def _chapter_count(self) -> int:
+        return sum(not c.kind for c in self.book.chapters)
+
+    def _place_name(self, idx: int) -> str:
+        page = matter.page_of(self.book.chapters[idx])
+        if page:
+            return "Front matter" if page.front else "Back matter"
+        n = sum(not c.kind for c in self.book.chapters[: idx + 1])
+        return f"Chapter {n} of {self._chapter_count()}"
 
     def refresh_cover(self):
         b = self.book
@@ -1548,6 +1972,7 @@ class MainWindow(QMainWindow):
         b = self.book
         self.export_name.setText(f"{safe_filename(b.display_title())}.epub")
         n = len(b.chapters)
+        count = self._chapter_count()
         pictures = count_pictures(b)
         font = get_font(b.font)
         style = get_style(b.style)
@@ -1569,7 +1994,7 @@ class MainWindow(QMainWindow):
                 extra = f", {warnings} warning{'s' if warnings != 1 else ''}" if warnings else ""
                 status = f"<span style='color:{c.ok}'>✓</span> Checked{extra}"
         lines = [
-            f"{n} chapter{'s' if n != 1 else ''} · {b.word_count():,} words",
+            f"{count} chapter{'s' if count != 1 else ''} · {b.word_count():,} words",
             f"{pictures} picture{'s' if pictures != 1 else ''} · "
             + ("cover" if b.cover else "no cover"),
             f"{style.name} · " + (f"{font.name}, carried inside" if font else DEFAULT_NAME),
@@ -1631,7 +2056,7 @@ class MainWindow(QMainWindow):
         )
         ch = self.preview_chapter()
         if ch:
-            body = chapter_body(ch, preview=True).html
+            body = chapter_body(ch, preview=True, preview_width=self.page.text_width()).html
             # Qt draws <hr> as a full-width rule; a book marks a scene break with a centred ⁂.
             body = body.replace("<hr/>", '<p class="first" align="center">⁂</p>')
         else:
@@ -1639,7 +2064,10 @@ class MainWindow(QMainWindow):
             author = f"<p class='first' align='center'>{_html(b.author)}</p>" if b.author else ""
             body = f"<p>&nbsp;</p><p>&nbsp;</p><h1>{_html(b.display_title())}</h1>{author}"
         scroll = self.page.verticalScrollBar().value()
-        self.page.setHtml(f"<html><body>{body}</body></html>")
+        sides = {}
+        if ch and ch.format == MARKDOWN:
+            sides = {n: pic.position for n, pic in pictures.picture_lines(ch.text)}
+        self.page.show_chapter(f"<html><body>{body}</body></html>", sides)
         self.page.verticalScrollBar().setValue(scroll)
 
     def on_device_changed(self, key: str):
@@ -1658,17 +2086,39 @@ class MainWindow(QMainWindow):
         )
 
     def add_chapter(self):
-        n = len(self.book.chapters) + 1
+        n = self._chapter_count() + 1
         ch = Chapter(
             title=f"Chapter {n}", base_dir=self.project_path.parent if self.project_path else None
         )
         chapters = list(self.book.chapters)
         idx = self.current_index()
-        chapters.insert(idx + 1 if idx >= 0 else len(chapters), ch)
+        chapters.insert(matter.chapter_place(chapters, idx), ch)
         self.push_chapters("Add Chapter", chapters, ch.id)
         log.info("Added a chapter (%d chapters)", len(chapters))
         self.chapter_title.setFocus()
         self.chapter_title.selectAll()
+
+    def _fill_page_menu(self, menu: QMenu):
+        for front in (True, False):
+            menu.addSection("Before the chapters" if front else "After the chapters")
+            menu.addActions(
+                [self.page_actions[k] for k, p in matter.PAGES.items() if p.front == front]
+            )
+
+    def add_page(self, kind: str):
+        """Adds a page of front or back matter, or goes to the one the book already has."""
+        self.set_stage("write")
+        for ch in self.book.chapters:
+            if ch.kind == kind:
+                self.select_chapter(ch.id)
+                return
+        ch = matter.new_page(kind, self.book)
+        ch.base_dir = self.project_path.parent if self.project_path else None
+        chapters = list(self.book.chapters)
+        chapters.insert(matter.place_for(chapters, kind), ch)
+        self.push_chapters(f"Add {ch.title}", chapters, ch.id)
+        log.info("Added a page: %s", kind)
+        self.editor.setFocus()
 
     def remove_chapter(self):
         idx = self.current_index()
@@ -1715,13 +2165,9 @@ class MainWindow(QMainWindow):
         menu.exec(self.chapter_list.viewport().mapToGlobal(pos))
 
     def go_to_chapter(self, where: str):
-        for ch in self.book.chapters:
-            if ch.title.strip() == where:
-                self.select_chapter(ch.id)
-                return
-        m = re.fullmatch(r"Chapter (\d+)", where)
-        if m and 0 < int(m[1]) <= len(self.book.chapters):
-            self.select_chapter(self.book.chapters[int(m[1]) - 1].id)
+        ch = self._chapter_for(where)
+        if ch:
+            self.select_chapter(ch.id)
 
     # ---- Files ------------------------------------------------------------------------------
 
@@ -1877,6 +2323,7 @@ class MainWindow(QMainWindow):
         for ch in self.book.chapters:
             if ch.base_dir is None:
                 ch.base_dir = path.parent
+                self._relink(ch)
         try:
             save_project(self.book, path)
         except ProjectError as exc:
@@ -1890,6 +2337,19 @@ class MainWindow(QMainWindow):
         self.update_title()
         self.set_dirty(False)
         return True
+
+    def _relink(self, ch: Chapter):
+        """Pictures added before the first save get addresses relative to the project."""
+        if ch.format != MARKDOWN:
+            return
+        new = pictures.relink(ch.text, ch.base_dir)
+        if new == ch.text:
+            return
+        if ch.id == self.current_id:
+            pos = _py_index(ch.text, self.editor.textCursor().position())
+            pos = min(pos, len(new))
+            self._apply_edit(ch.text, formatting.Edit(new, pos, pos), focus=False)
+        ch.text = new
 
     # ---- Check and export -------------------------------------------------------------------
 
@@ -1949,12 +2409,22 @@ class MainWindow(QMainWindow):
         self._threads.append(start(worker, self))
 
     def on_check_progress(self, done: int, total: int, what: str):
-        self.check_counts.setText(f"{what} ({done + 1} of {total})")
+        self.check_counts.setText(what if total < 0 else f"{what} ({done + 1} of {total})")
 
     def on_check_done(self, result):
+        if self.stage == "check" and self._check_started_rev != self._rev:
+            self._checking = False  # The book changed while it was checked: don't show this
+            QTimer.singleShot(0, self.run_check)
+            return
         self.on_check_finished(result, self._check_started_rev)
-        if self.stage == "check" and not self._check_fresh():
-            QTimer.singleShot(0, self.run_check)  # The book changed while it was checked
+
+    def _clear_report(self):
+        """Forgets the last check, so one book's problems never show under another."""
+        self._check = None
+        _clear(self.check_list)
+        self.check_time.setText("")
+        for bar in self.check_bars.values():
+            bar.setStyleSheet(f"background: {theme.colors().line}; border-radius: 3px;")
 
     def on_check_failed(self, message: str):
         self._checking = False
@@ -1966,7 +2436,7 @@ class MainWindow(QMainWindow):
     def on_check_finished(self, result, rev: int | None = None):
         self._checking = False
         self.check_again.setEnabled(True)
-        issues, built = result
+        issues, built, self._epubcheck = result
         log.info(
             "Check Book finished: %d problems, %d warnings",
             sum(i.level == ERROR for i in issues),
@@ -1984,12 +2454,9 @@ class MainWindow(QMainWindow):
         return "file"
 
     def _chapter_for(self, where: str) -> Chapter | None:
-        for ch in self.book.chapters:
-            if ch.title.strip() == where:
+        for ch, label in zip(self.book.chapters, chapter_labels(self.book), strict=True):
+            if label == where:
                 return ch
-        m = re.fullmatch(r"Chapter (\d+)", where)
-        if m and 0 < int(m[1]) <= len(self.book.chapters):
-            return self.book.chapters[int(m[1]) - 1]
         return None
 
     def _issue_row(self, issue) -> QFrame:
@@ -2003,6 +2470,8 @@ class MainWindow(QMainWindow):
         text.setSpacing(2)
         text.addWidget(_label(issue.message, wrap=True))
         kind = "Problem, stops the export" if issue.level == ERROR else "Warning"
+        if issue.source:
+            kind = f"{issue.source} {'problem' if issue.level == ERROR else 'warning'}"
         text.addWidget(_label(f"{kind}" + (f" · {issue.where}" if issue.where else ""), "meta"))
         h.addLayout(text, 1)
         area = self._area(issue)
@@ -2099,7 +2568,10 @@ class MainWindow(QMainWindow):
         for issue in by_area["chapter"]:
             ch = self._chapter_for(issue.where)
             flagged.setdefault(ch.id if ch else "", []).append(issue)
-        for n, ch in enumerate(self.book.chapters, 1):
+        n = 0
+        for ch in self.book.chapters:
+            n += not ch.kind
+            number = "" if ch.kind else f"{n}  "
             for issue in flagged.get(ch.id, []):
                 self.check_list.addWidget(self._issue_row(issue))
             if ch.id not in flagged:
@@ -2107,7 +2579,7 @@ class MainWindow(QMainWindow):
                 extra = f" · {pics} picture{'s' if pics != 1 else ''}" if pics else ""
                 self.check_list.addWidget(
                     self._ok_row(
-                        f"{n}  {ch.title or 'Untitled chapter'}{extra}", f"{ch.word_count():,}"
+                        f"{number}{ch.title or 'Untitled chapter'}{extra}", f"{ch.word_count():,}"
                     )
                 )
         if not self.book.chapters:
@@ -2125,6 +2597,12 @@ class MainWindow(QMainWindow):
                 self.check_list.addWidget(self._ok_row("Package, contents list and reading order"))
                 self.check_list.addWidget(
                     self._ok_row("Every page is valid XHTML, and every link finds its file")
+                )
+            if not self._epubcheck.startswith("EPUBCheck ") or not self._epubcheck[10:11].isdigit():
+                self.check_list.addWidget(_label(self._epubcheck, "meta", wrap=True))
+            elif not any(i.source for i in issues):
+                self.check_list.addWidget(
+                    self._ok_row(f"{self._epubcheck} found no problems and no warnings")
                 )
         self.check_list.addStretch()
         if self.stage == "publish":
@@ -2292,9 +2770,25 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         if not getattr(self, "_shown", False):  # Focus can only be set once the window is shown
             self._shown = True
+            self.spell.refresh()
             QTimer.singleShot(0, self.focus_stage)
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        # A picture may have been moved, put back or deleted while another app was in front.
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.refresh_missing_pictures()
+            self.refresh_picture_bar()
+            self.preview_timer.start()
+
+    def _takes_pictures(self, mime) -> bool:
+        writing = self.stage == "write" and self._markdown_chapter() is not None
+        return writing and bool(picture_files(mime))
+
     def dragEnterEvent(self, event):
+        if self._takes_pictures(event.mimeData()):
+            event.acceptProposedAction()
+            return
         urls = event.mimeData().urls()
         ok = urls and all(
             u.isLocalFile()
@@ -2306,6 +2800,10 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, event):
         paths = [Path(u.toLocalFile()) for u in event.mimeData().urls()]
+        if self._takes_pictures(event.mimeData()):
+            event.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.add_pictures(paths))
+            return
         projects = [p for p in paths if p.suffix.lower() == PROJECT_SUFFIX]
         if projects:
             if self.maybe_save():
@@ -2322,6 +2820,16 @@ class MainWindow(QMainWindow):
         s.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
         s.write_splitter = bytes(self.splitter.saveState().toBase64()).decode()
         self.store.save(s)
+        self.recovery_timer.stop()
+        self.recovery.clear()
+        if self._check_worker:
+            self._check_worker.cancel()
+        for thread in self._threads:
+            try:
+                thread.quit()
+                thread.wait(5000)
+            except RuntimeError:  # Finished and already deleted
+                pass
         log.info("Window closed")
         event.accept()
 

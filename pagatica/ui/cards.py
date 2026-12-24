@@ -27,6 +27,8 @@ from . import theme
 from .widgets import PageView
 
 CHAPTER_EXCERPT = Qt.ItemDataRole.UserRole + 2
+CHAPTER_NUMBER = Qt.ItemDataRole.UserRole + 4  # Empty for front and back matter
+CHAPTER_MISSING = Qt.ItemDataRole.UserRole + 3  # How many of its pictures can't be found
 
 # Reader screens, in logical pixels: (name, screen width, height / width, bezel, corner, margin)
 DEVICES = {
@@ -114,8 +116,17 @@ class ChapterCardDelegate(QStyledItemDelegate):
         p.drawText(
             QRectF(card.left(), card.bottom() + 5, card.width(), 14),
             Qt.AlignmentFlag.AlignHCenter,
-            f"{index.row() + 1}",
+            f"{index.data(CHAPTER_NUMBER) or ''}",
         )
+        if index.data(CHAPTER_MISSING):
+            badge = QRectF(card.right() - 11, card.top() - 5, 16, 16)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c.error))
+            p.drawEllipse(badge)
+            nf.setBold(True)
+            p.setFont(nf)
+            p.setPen(QColor(c.paper))
+            p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "!")
         p.restore()
 
 

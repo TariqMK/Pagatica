@@ -37,6 +37,7 @@ class Chapter:
     format: str = MARKDOWN
     # Folder that relative image paths in the text are resolved against.
     base_dir: Path | None = None
+    kind: str = ""  # A page of front or back matter (matter.PAGES), or empty for a chapter
     # Original file name, used to turn links between imported files into links between chapters.
     source_name: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -65,8 +66,17 @@ class Book:
         return sum(ch.word_count() for ch in self.chapters)
 
 
+def chapter_labels(book: Book) -> list[str]:
+    """Each chapter's title, or "Chapter 3" for one without. Front and back matter don't count."""
+    labels, n = [], 0
+    for ch in book.chapters:
+        n += not ch.kind
+        labels.append(ch.title.strip() or f"Chapter {n}")
+    return labels
+
+
 _WORD = re.compile(r"[\w’']+", re.UNICODE)
-_MD_NOISE = re.compile(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|[#*_`>|~-]+")
+_MD_NOISE = re.compile(r"!\[(?:\\.|[^\]\\])*\]\([^)]*\)(?:\{[^}\n]*\})?|\]\([^)]*\)|[#*_`>|~-]+")
 
 
 def count_words(text: str) -> int:
@@ -189,6 +199,7 @@ def to_project_dict(book: Book, project_path: Path) -> dict:
                 "source_name": ch.source_name,
                 "text": ch.text,
             }
+            | ({"kind": ch.kind} if ch.kind else {})
             for ch in book.chapters
         ],
     }
@@ -234,6 +245,7 @@ def from_project_dict(data: object, project_path: Path) -> Book:
                 format=fmt if fmt in FORMATS else MARKDOWN,
                 base_dir=_abs(text(item, "base_dir") or None, root),
                 source_name=text(item, "source_name"),
+                kind=text(item, "kind"),
             )
         )
     return book

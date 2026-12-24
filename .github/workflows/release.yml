@@ -69,7 +69,10 @@ jobs:
 
       # Install the app itself, not just the test runner, so every import the tests reach is there.
       - name: Install the app and test requirements
-        run: python -m pip install . pytest
+        run: python -m pip install ".[bundle]" pytest
+
+      - name: Pack the dictionaries and EPUBCheck
+        run: python scripts/bundle_tools.py
 
       - name: Run tests
         run: python -m pytest
@@ -162,7 +165,11 @@ jobs:
         run: echo "__version__ = \"${TAG#v}\"" > "$PACKAGE/_version.py"
 
       - name: Install the app and PyInstaller
-        run: python -m pip install . pyinstaller
+        run: python -m pip install ".[bundle]" pyinstaller
+
+      # Spelling dictionaries, and EPUBCheck with this platform's Java, one file each.
+      - name: Pack the dictionaries and EPUBCheck
+        run: python scripts/bundle_tools.py
 
       # Licence notices of everything the build bundles, shown in Help > Licences.
       - name: Collect third-party licences
@@ -179,6 +186,7 @@ jobs:
             --paths . \
             --add-data "$PACKAGE/assets:$PACKAGE/assets" \
             --collect-submodules markdown \
+            --collect-binaries hunspell \
             "$PACKAGE/__main__.py"
 
       # PyInstaller leaves the version in Get Info at 0.0.0. macOS needs plain X.Y.Z, so a branch

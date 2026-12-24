@@ -11,16 +11,9 @@ from urllib.parse import unquote, urlsplit
 
 import markdown
 
+from . import matter, pictures
 from .book import MARKDOWN, Chapter
-
-IMAGE_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".svg": "image/svg+xml",
-    ".webp": "image/webp",
-}
+from .pictures import IMAGE_TYPES
 
 ALLOWED = {
     "a", "abbr", "b", "blockquote", "br", "caption", "cite", "code", "dd", "del", "dfn", "div",
@@ -112,13 +105,16 @@ class _XHTMLWriter(HTMLParser):
     It closes open tags, drops unsafe parts, and fixes links and pictures.
     """
 
-    def __init__(self, resolve_href, resolve_src):
+    def __init__(self, resolve_href, resolve_src, missing, on_drop, preview=False):
         super().__init__(convert_charrefs=True)
         self.out: list[str] = []
         self.stack: list[str] = []
         self.skip = 0
         self.resolve_href = resolve_href
         self.resolve_src = resolve_src
+        self.missing = missing  # Alt text -> what to show in place of a picture
+        self.on_drop = on_drop
+        self.allowed = ATTRIBUTES | {"data-line"} if preview else ATTRIBUTES
         self.after_break = True  # The next paragraph follows a heading or starts the chapter.
 
     def handle_starttag(self, tag, attrs):
@@ -129,6 +125,8 @@ class _XHTMLWriter(HTMLParser):
 
     def _start(self, tag, attrs, closed):
         if self.skip or tag in DROP_WITH_CONTENT:
+            if not self.skip:
+                self.on_drop(tag)
             if tag in DROP_WITH_CONTENT and not closed and tag not in VOID:
                 self.skip += 1
             return
@@ -137,7 +135,7 @@ class _XHTMLWriter(HTMLParser):
         kept: dict[str, str] = {}
         for name, value in attrs:
             name = name.lower()
-            if name in ATTRIBUTES and value is not None and not name.startswith("on"):
+            if name in self.allowed and value is not None and not name.startswith("on"):
                 kept[name] = value
         if tag == "a" and "href" in kept:
             href = self.resolve_href(kept["href"])
@@ -148,9 +146,13 @@ class _XHTMLWriter(HTMLParser):
         if tag == "img":
             src = self.resolve_src(kept.get("src", ""))
             if src is None:
-                alt = kept.get("alt", "").strip()
-                if alt:
-                    self.out.append(f'<span class="missing-image">[{_escape(alt)}]</span>')
+                text = self.missing(kept.get("alt", "").strip())
+                if text:
+                    line = kept.get("data-line")
+                    text = f'<span class="missing-image">[{_escape(text)}]</span>'
+                    if line and line.isdigit():
+                        text = f'<a class="missing-image" href="picture:{line}">{text}</a>'
+                    self.out.append(text)
                 return
             kept["src"] = src
             kept.setdefault("alt", "")
@@ -191,6 +193,104 @@ class _XHTMLWriter(HTMLParser):
         return "".join(self.out)
 
 
+_PLACED = re.compile(r"<p(?P<p>(?: [^>]*)?)>\s*(?P<img><img [^>]*/>)\s*</p>")
+GAP = 12  # Pixels between a side picture and the text in the preview
+_NEXT_P = re.compile(r"\s*<p>")
+_IMG = re.compile(r"<img [^>]*/>")
+_ATTR = re.compile(r' ([\w-]+)="([^"]*)"')
+
+
+def _img(attrs: dict[str, str]) -> str:
+    return "<img" + "".join(f' {k}="{v}"' for k, v in attrs.items()) + "/>"
+
+
+def _placement(attrs: dict[str, str]) -> tuple[str, int]:
+    """Takes a placed picture's own attributes off and returns its position and width."""
+    names = attrs.get("class", "").split()
+    if "picture" not in names:
+        return "", 0
+    del attrs["class"]
+    width = attrs.pop("width", "").rstrip("%")
+    position = next((p for p in pictures.POSITIONS if p in names), pictures.CENTER)
+    percent = int(width) if width.isdigit() else pictures.DEFAULT_WIDTH
+    percent = max(pictures.MIN_WIDTH, min(pictures.MAX_WIDTH, percent))
+    return position, pictures.MAX_WIDTH if position == pictures.FULL else percent
+
+
+def _place_pictures(body: str, preview_width: int | None) -> str:
+    """Turns placed pictures into figures: floated, centred or full width, with a caption.
+
+    preview_width: the page's text width in pixels, for Qt, which has no figures or percentages.
+    """
+
+    def figure(m: re.Match) -> str:
+        attrs = dict(_ATTR.findall(m["img"]))
+        line = attrs.pop("data-line", None)
+        position, percent = _placement(attrs)
+        if not position and line is None:
+            return m[0]
+        caption = attrs.pop("title", "") if position else ""
+        if preview_width is None:
+            note = f"<figcaption>{caption}</figcaption>" if caption else ""
+            return (
+                f'<figure class="picture {position}" style="width: {percent}%">'
+                f"{_img(attrs)}{note}</figure>"
+            )
+        if position:
+            attrs["width"] = str(max(16, preview_width * percent // 100))
+        img = _img(attrs)
+        if line is not None:
+            img = f'<a name="picture-{line}" href="picture:{line}">{img}</a>'
+        if not position:
+            return f"<p{m['p']}>{img}</p>"
+        side = {pictures.LEFT: "left", pictures.RIGHT: "right"}.get(position)
+        edge = 2 if caption else 6
+        cell = (
+            '<p class="first" align="center" '
+            f'style="line-height: 100%; margin-top: 6px; margin-bottom: {edge}px">{img}</p>'
+        )
+        if caption:
+            cell += f'<p class="caption" align="center">{caption}</p>'
+        if not side:  # Qt centres a table off by half the page margin, so no table here
+            return cell
+        # An empty cell keeps the text off a picture at the side.
+        cells = [f"<td>{cell}</td>", f'<td width="{GAP}"></td>']
+        if position == pictures.RIGHT:
+            cells.reverse()
+        return (
+            f'<table style="float: {side}" width="{int(attrs["width"]) + GAP}" '
+            f'cellspacing="0" cellpadding="0" border="0"><tr>{"".join(cells)}</tr></table>'
+        )
+
+    def inline(m: re.Match) -> str:
+        """A placed picture that shares its paragraph with text keeps only its size."""
+        attrs = dict(_ATTR.findall(m[0]))
+        attrs.pop("data-line", None)
+        position, percent = _placement(attrs)
+        if not position:
+            return m[0]
+        if preview_width is None:
+            attrs["style"] = f"width: {percent}%"
+        else:
+            attrs["width"] = str(max(16, preview_width * percent // 100))
+        return _img(attrs)
+
+    out, pos = [], 0
+    while m := _PLACED.search(body, pos):
+        out.append(_IMG.sub(inline, body[pos : m.start()]))
+        new, pos = figure(m), m.end()
+        out.append(new)
+        opens = (
+            "first" in m["p"]
+            and "picture" in dict(_ATTR.findall(m["img"])).get("class", "").split()
+        )
+        if opens and (n := _NEXT_P.match(body, pos)):
+            # The chapter opens with a picture, so the paragraph after it is the first one.
+            body = f'{body[: n.end() - 1]} class="first">{body[n.end() :]}'
+    out.append(_IMG.sub(inline, body[pos:]))
+    return "".join(out)
+
+
 def _markdown_to_html(text: str) -> str:
     md = markdown.Markdown(
         extensions=["extra", "sane_lists", "smarty"],
@@ -223,17 +323,20 @@ def chapter_body(
     images: ImageRegistry | None = None,
     link_map: dict[str, str] | None = None,
     preview: bool = False,
+    preview_width: int = 400,
 ) -> Converted:
     """The chapter as an XHTML body fragment, with its title as a heading.
 
     images: collects pictures for the EPUB (paths become images/...). In preview mode pictures
-    point at the files on disk instead. link_map: source file name -> chapter file in the EPUB.
+    point at the files on disk instead, sized for a page preview_width pixels wide, and
+    paragraphs carry pictures.MARK.
+    link_map: source file name -> chapter file in the EPUB.
     """
     notes: list[str] = []
     link_map = link_map or {}
 
     raw = (
-        _markdown_to_html(chapter.text)
+        _markdown_to_html(pictures.spaced(chapter.text, numbered=preview))
         if chapter.format == MARKDOWN
         else _text_to_html(chapter.text)
     )
@@ -262,16 +365,25 @@ def chapter_body(
         if parts.scheme in ("http", "https"):
             notes.append(f"Picture from the web left out: {src}. Save it and link the file.")
             return None
-        if parts.scheme and parts.scheme != "file" or not src:
+        if parts.scheme == "data":
+            notes.append(
+                "Picture embedded in the text left out. Save it as a file, then insert the file."
+            )
             return None
-        path = Path(unquote(parts.path))
-        if not path.is_absolute():
-            if chapter.base_dir is None:
-                notes.append(f"Picture not found: {path.name}. Save the project first.")
-                return None
-            path = chapter.base_dir / path
+        path = pictures.path_for(src, chapter.base_dir)
+        if path is None:
+            if not src:
+                notes.append("A picture has no file.")
+            elif parts.scheme:
+                notes.append(f"Picture address not supported: {src[:80]}.")
+            else:
+                name = Path(unquote(parts.path)).name
+                notes.append(f"Picture not found: {name}. Save the project first.")
+            return None
         if path.suffix.lower() not in IMAGE_TYPES:
-            notes.append(f"Picture type not supported: {path.name}. Use JPEG, PNG, GIF or SVG.")
+            notes.append(
+                f"Picture type not supported: {path.name}. Use JPEG, PNG, GIF, SVG or WebP."
+            )
             return None
         if not path.is_file():
             notes.append(f"Picture not found: {path.name}.")
@@ -281,10 +393,22 @@ def chapter_body(
         assert images is not None
         return images.add(path).target
 
-    writer = _XHTMLWriter(resolve_href, resolve_src)
+    def missing(alt: str) -> str:
+        return notes[-1] if preview and notes else alt  # resolve_src has just said why
+
+    def on_drop(tag: str) -> None:
+        note = "SVG code in the text left out. Save it as an .svg file, then insert the file."
+        if tag == "svg" and note not in notes:
+            notes.append(note)
+
+    writer = _XHTMLWriter(resolve_href, resolve_src, missing, on_drop, preview)
     title = chapter.title.strip()
     writer.feed(raw)
-    body = writer.close_all().strip()
-    if title and not re.match(r"<h1[\s>]", body):
+    body = _place_pictures(writer.close_all().strip(), preview_width if preview else None)
+    page = matter.page_of(chapter)
+    if page and page.centred and preview:
+        body = re.sub(r'<p(?: class="first")?>', '<p class="first" align="center">', body)
+        body = body.replace("</p>", '</p><p class="first">&nbsp;</p>')
+    if title and not (page and not page.heading) and not re.match(r"<h1[\s>]", body):
         body = f'<h1 class="chapter-title">{_escape(title)}</h1>\n{body}'
     return Converted(body, notes)

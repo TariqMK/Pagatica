@@ -189,6 +189,13 @@ if out.is_file():
             "Contents lists every chapter", zf.read("OEBPS/nav.xhtml").decode().count("<li>") == 3
         )
 
+# Exit 0 is clean, 2 is messages. From source, EPUBCheck may not be packed yet (exit 1).
+code, output = run(app, "--epubcheck", str(out))
+if not args.app and "isn't part of this copy" in output:
+    print("SKIP EPUBCheck: run scripts/bundle_tools.py first")
+else:
+    check("EPUBCheck finds nothing in the book", code == 0, f"exit {code}: {output.strip()}")
+
 check("Source files unchanged", all(sha(p) == h for p, h in sources.items()))
 
 code, _ = run(app, "--export", str(book), str(out))
@@ -238,6 +245,24 @@ if (work / "font.epub").is_file():
     )
 else:
     check("Chosen font is embedded from the bundled files", False, f"exit {code}")
+
+pages = work / "pages.pagatica"
+kinds = ("title", "copyright", "dedication", "afterword", "about")
+extra = [
+    {"id": k, "title": k, "format": "markdown", "base_dir": ".", "text": "# A page", "kind": k}
+    for k in kinds
+]
+project(pages, extra[:3] + chapters + extra[3:])
+code, _ = run(app, "--export", str(pages), str(work / "pages.epub"))
+if (work / "pages.epub").is_file():
+    with zipfile.ZipFile(work / "pages.epub") as zf:
+        first, last = (zf.read(f"OEBPS/ch00{n}.xhtml").decode() for n in (1, 8))
+    check(
+        "Front and back matter pages are marked",
+        'epub:type="titlepage"' in first and 'epub:type="backmatter"' in last,
+    )
+else:
+    check("Front and back matter pages are marked", False, f"exit {code}")
 # ----------------------------------------------------------
 
 print(f"RESULT: {'FAIL' if failures else 'PASS'} ({len(failures)} failed)")

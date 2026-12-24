@@ -7,13 +7,15 @@ import logging
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from ..book import Book
+from .. import epubcheck
+from ..book import Book, chapter_labels
 from ..check import check_book, check_epub
-from ..epub import ExportCancelled, ExportError, write_epub
+from ..epub import CONTENT, ExportCancelled, ExportError, chapter_file, write_epub
 from ..update_check import UpdateError, check
 
 log = logging.getLogger(__name__)
@@ -81,7 +83,8 @@ class ExportWorker(Worker):
 
 
 class CheckWorker(Worker):
-    """Checks the book, then builds it in a temporary folder and checks the EPUB file too."""
+    """Checks the book, then builds it in a temporary folder and checks the EPUB file too,
+    here and with EPUBCheck. The result: (issues, built, what EPUBCheck did)."""
 
     def __init__(self, book: Book):
         super().__init__()
@@ -90,12 +93,28 @@ class CheckWorker(Worker):
     def work(self):
         issues = check_book(self.book)
         if not self.book.chapters:
-            return issues, False
-        with tempfile.TemporaryDirectory(prefix="pagatica-check-") as tmp:
+            return issues, False, ""
+        with tempfile.TemporaryDirectory(
+            prefix="pagatica-check-", ignore_cleanup_errors=True
+        ) as tmp:
             out = Path(tmp) / "check.epub"
             write_epub(self.book, out, self.report)
             issues.extend(check_epub(out))
-        return issues, True
+            return issues, True, self._epubcheck(out, issues)
+
+    def _epubcheck(self, out: Path, issues: list) -> str:
+        """Adds what EPUBCheck finds. Returns "EPUBCheck 5.4.0", or why it didn't run."""
+        if not epubcheck.available():
+            return "EPUBCheck isn't part of this copy of Pagatica."
+        self.progress.emit(-1, -1, "Running EPUBCheck, the official checker…")
+        try:
+            version, found = epubcheck.run(out, lambda: not self._cancel.is_set())
+        except epubcheck.EpubCheckError as exc:
+            return str(exc)
+        labels = chapter_labels(self.book)
+        files = {f"{CONTENT}/{chapter_file(i)}": label for i, label in enumerate(labels)}
+        issues.extend(replace(i, where=files.get(i.where, i.where)) for i in found)
+        return f"EPUBCheck {version}"
 
 
 class UpdateWorker(Worker):

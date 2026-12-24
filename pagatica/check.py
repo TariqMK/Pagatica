@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
-from .book import Book
+from .book import Book, chapter_labels
 from .convert import ImageRegistry, chapter_body
 from .epub import chapter_links
 
@@ -37,6 +37,7 @@ class Issue:
     level: str
     message: str
     where: str = ""  # Chapter title or file name, empty for the whole book
+    source: str = ""  # "EPUBCheck" for what the official checker found
 
 
 def image_size(path: Path) -> tuple[int, int] | None:
@@ -128,18 +129,21 @@ def check_book(book: Book) -> list[Issue]:
     seen: dict[str, int] = {}
     images = ImageRegistry()
     link_map = chapter_links(book)
+    labels = chapter_labels(book)
     for i, ch in enumerate(book.chapters):
-        where = ch.title.strip() or f"Chapter {i + 1}"
+        where = labels[i]
         if not ch.title.strip():
             add(
                 Issue(
                     WARNING,
-                    f"This chapter has no title. The contents list will show “Chapter {i + 1}”.",
+                    f"This chapter has no title. The contents list will show “{where}”.",
                     where,
                 )
             )
         if not ch.text.strip():
             add(Issue(WARNING, "This chapter is empty.", where))
+        if ch.kind == "title" and book.title.strip() and book.title.strip() not in ch.text:
+            add(Issue(WARNING, "The title page doesn't show the book's title.", where))
         key = ch.title.strip().lower()
         if key and key in seen:
             add(Issue(WARNING, f"Same title as chapter {seen[key] + 1}.", where))

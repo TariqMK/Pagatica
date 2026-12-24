@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -25,7 +26,11 @@ def _print(text: str) -> None:
 def self_test() -> int:
     """Builds the main window without showing it and loads everything a build can miss."""
     problems: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="pagatica-selftest-") as tmp:
+    # Windows can hold Java's files for a few seconds after it ends. An error here would open a
+    # message box that nobody sees, and the self-test would never end.
+    with tempfile.TemporaryDirectory(
+        prefix="pagatica-selftest-", ignore_cleanup_errors=True
+    ) as tmp:
         tmp_path = Path(tmp)
         os.environ["PAGATICA_DATA_DIR"] = str(tmp_path / "data")
         from PySide6.QtGui import QImageReader
@@ -83,6 +88,7 @@ def self_test() -> int:
             from pagatica.update_check import ssl_context
 
             ssl_context()
+            problems.extend(_pack_problems(out))
         except Exception as exc:  # Every failure is reported, none is fatal here
             problems.append(f"{type(exc).__name__}: {exc}")
         finally:
@@ -91,6 +97,11 @@ def self_test() -> int:
                 window.close()
                 window.deleteLater()
             app.processEvents()
+    for _ in range(20):
+        if not os.path.isdir(tmp):
+            break
+        time.sleep(0.5)
+        shutil.rmtree(tmp, ignore_errors=True)
     for p in problems:
         _print(p)
     if problems:
@@ -98,6 +109,45 @@ def self_test() -> int:
         return 1
     _print(f"{APP_NAME} v{__version__}")
     return 0
+
+
+def _pack_problems(epub: Path) -> list[str]:
+    """Spell check in every language, and EPUBCheck. From source they may not be made yet."""
+    from pagatica import epubcheck, paths, spelling
+
+    problems = []
+    names = {n for group in spelling.DICTIONARIES.values() for n in group}
+    missing = [n for n in names if not paths.asset("spelling", f"{n}.zip").is_file()]
+    if paths.is_frozen():
+        problems += [f"Missing spelling dictionary: {n}" for n in sorted(missing)]
+        if not epubcheck.available():
+            problems.append("EPUBCheck isn't in the build")
+    if "en_GB" not in missing:
+        speller = spelling.Speller(("en_GB",))
+        if not speller.right("harbour") or speller.right("harbuor"):
+            problems.append("Spell check gives wrong answers")
+    if epubcheck.available():
+        version, issues = epubcheck.run(epub)
+        problems.extend(f"EPUBCheck {version}: {i.message}" for i in issues)
+    return problems
+
+
+def epubcheck_command(epub: str) -> int:
+    """pagatica --epubcheck book.epub: exit 0 clean, 2 with problems or warnings, 1 not run."""
+    from pagatica import epubcheck
+
+    if not epubcheck.available():
+        _print("EPUBCheck isn't part of this copy of Pagatica.")
+        return 1
+    try:
+        version, issues = epubcheck.run(Path(epub).resolve())
+    except epubcheck.EpubCheckError as exc:
+        _print(str(exc))
+        return 1
+    for issue in issues:
+        _print(f"{issue.level}: {issue.where}: {issue.message}")
+    _print(f"EPUBCheck {version}: {len(issues)} messages")
+    return 2 if issues else 0
 
 
 def _qt_message_handler(mode, context, message):
@@ -151,12 +201,18 @@ def main() -> int:
             _print("Usage: pagatica --export <book.pagatica> <out.epub>")
             return 1
         return export_command(sys.argv[i + 1], sys.argv[i + 2])
+    if "--epubcheck" in sys.argv:
+        i = sys.argv.index("--epubcheck")
+        if len(sys.argv) < i + 2:
+            _print("Usage: pagatica --epubcheck <book.epub>")
+            return 1
+        return epubcheck_command(sys.argv[i + 1])
     if "--version" in sys.argv:
         _print(f"{APP_NAME} v{__version__}")
         return 0
 
     started = time.monotonic()
-    from PySide6.QtCore import qInstallMessageHandler
+    from PySide6.QtCore import QTimer, qInstallMessageHandler
     from PySide6.QtWidgets import QApplication
 
     from pagatica import app_log, paths
@@ -220,6 +276,7 @@ def main() -> int:
     for arg in sys.argv[1:]:
         if arg.endswith(".pagatica") and Path(arg).is_file():
             window.open_project(Path(arg))
+    QTimer.singleShot(0, window.offer_recovery)
     log.info("Startup took %.2f s", time.monotonic() - started)
     try:
         code = app.exec()

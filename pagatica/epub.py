@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .book import Book
+from . import matter
+from .book import Book, chapter_labels
 from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body
 from .fonts import MEDIA_TYPES, VARIANT_CSS, get_font, variants_used
 from .styles import epub_css
@@ -97,6 +98,7 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
             raise ExportCancelled()
 
     link_map = chapter_links(book)
+    labels = chapter_labels(book)
     files: dict[str, bytes] = {
         "mimetype": b"application/epub+zip",
         "META-INF/container.xml": CONTAINER_XML.encode(),
@@ -107,7 +109,10 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
         step(i, f"Chapter {i + 1}: {ch.title}")
         converted = chapter_body(ch, images=images, link_map=link_map)
         notes.extend(f"{ch.title}: {n}" for n in converted.notes)
-        body = f'<section epub:type="chapter" id="c{i + 1}">\n{converted.html}\n</section>'
+        page = matter.page_of(ch)
+        kind = page.epub_type if page else "chapter"
+        style = f' class="matter{" centred" if page.centred else ""}"' if page else ""
+        body = f'<section epub:type="{kind}" id="c{i + 1}"{style}>\n{converted.html}\n</section>'
         content[chapter_file(i)] = _page(ch.title or title, lang, body).encode()
 
     step(len(book.chapters), "Pictures and cover")
@@ -151,8 +156,8 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
 
     step(len(book.chapters) + 1, "Table of contents")
     nav_items = "\n".join(
-        f'<li><a href="{chapter_file(i)}">{_escape(ch.title or f"Chapter {i + 1}")}</a></li>'
-        for i, ch in enumerate(book.chapters)
+        f'<li><a href="{chapter_file(i)}">{_escape(label)}</a></li>'
+        for i, label in enumerate(labels)
     )
     nav_body = (
         f'<nav epub:type="toc" id="toc" role="doc-toc">\n<h1>Contents</h1>\n<ol>\n{nav_items}\n'
@@ -237,9 +242,9 @@ def _opf(book: Book, title: str, lang: str, manifest, spine, cover_id) -> str:
 def _ncx(book: Book, title: str) -> str:
     points = "\n".join(
         f'    <navPoint id="np{i + 1}" playOrder="{i + 1}">'
-        f"<navLabel><text>{_escape(ch.title or f'Chapter {i + 1}')}</text></navLabel>"
+        f"<navLabel><text>{_escape(label)}</text></navLabel>"
         f'<content src="{chapter_file(i)}"/></navPoint>'
-        for i, ch in enumerate(book.chapters)
+        for i, label in enumerate(chapter_labels(book))
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -275,4 +280,6 @@ def write_epub(book: Book, path: Path, progress: Progress | None = None) -> Expo
         tmp.unlink(missing_ok=True)
         raise
     images = sum(1 for n in files if n.startswith(f"{CONTENT}/images/img-"))
-    return ExportResult(path, len(book.chapters), images, path.stat().st_size, notes)
+    return ExportResult(
+        path, sum(not c.kind for c in book.chapters), images, path.stat().st_size, notes
+    )

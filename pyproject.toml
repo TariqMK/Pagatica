@@ -17,10 +17,14 @@ dependencies = [
     "markdown>=3.7",
     # Checks HTTPS certificates with the operating system's own verifier (update check).
     "truststore>=0.10",
+    # Spell check. Imported as hunspell.
+    "chunspell>=2.0.5",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.8"]
+# Packed into builds by scripts/bundle_tools.py. The app never imports them.
+bundle = ["epubcheck==5.4.0", "jdk4py==25.0.5.1"]
 
 [project.gui-scripts]
 pagatica = "pagatica.__main__:main"
