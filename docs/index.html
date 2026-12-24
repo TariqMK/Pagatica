@@ -73,6 +73,7 @@
               <li><span class="card"><b>Letters</b><i style="--l:2"></i></span><span class="n">4</span></li>
               <li><span class="card"><b>The north wind</b><i style="--l:1"></i></span><span class="n">5</span></li>
               <li class="tile" aria-hidden="true"><span class="card"><em>+</em>New chapter</span></li>
+              <li class="tile" aria-hidden="true"><span class="card"><em>▭</em>Add page</span></li>
               <li class="tile" aria-hidden="true"><span class="card"><em>↳</em>Import files</span></li>
           </ol>
           <div class="strip-info">
@@ -119,7 +120,7 @@
     </div>
     <div>
       <h2>See the book before you share it</h2>
-      <p>Each chapter shows as a book page while you type. Check Book finds the common problems before a reader does.</p>
+      <p>Each chapter shows as a book page while you type. The official EPUB checker is built in, and finds problems before a reader does.</p>
     </div>
   </section>
 
@@ -150,6 +151,56 @@
       </div>
     </article>
 
+    <article class="panel wide">
+      <div class="panel-text">
+        <p class="path">Format › Picture…</p>
+        <h3>Put a picture where you want it</h3>
+        <p>Choose a picture, drop it on the text or paste it. Then drag it on the page to another paragraph or side, and pull a corner to resize it. If a picture’s file goes missing, Pagatica tells you while you write.</p>
+      </div>
+      <div class="pic-demo" aria-label="A book page with a picture of a lighthouse, moved to the left, the centre and the right and made bigger and smaller" role="img">
+        <div class="page page-classic pic-page" id="pic-page" data-side="left">
+          <p class="first">The harbour was quiet when she came down.</p>
+          <div class="pic" id="pic">
+            <svg viewBox="0 0 120 90" aria-hidden="true">
+              <rect width="120" height="90" fill="#1d3346"/>
+              <path d="M66 28 120 12v32z" fill="#c9a96a" opacity="0.35"/>
+              <path d="M53 36h14l5 42H48z" fill="#e8e4dc"/>
+              <path d="M51.300 50h17.400l1.200 10H50.100z" fill="#8a9aa6"/>
+              <rect x="54" y="22" width="12" height="14" fill="#c9a96a"/>
+              <path d="M51 22 60 14l9 8z" fill="#e8e4dc"/>
+              <path d="M0 78h120v12H0z" fill="#12212e"/>
+            </svg>
+            <span>The light at 17:42</span>
+          </div>
+          <p>The water went out further than she had ever seen it. Boats lay on their sides in the mud, and the gulls walked between them.</p>
+          <p>She found the old chain at the foot of the harbour wall, still fixed to its ring, and followed it out as far as she dared.</p>
+        </div>
+        <div class="pic-bar">
+          <div class="seg pic-seg"><span data-p="left" class="on">Left</span><span data-p="center">Centre</span><span data-p="right">Right</span><span data-p="full">Full width</span></div>
+          <div class="pic-size"><i id="pic-track"></i></div>
+          <span class="mono" id="pic-pct">25%</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="panel wide">
+      <div class="panel-text">
+        <p class="path">Edit › Check Spelling While Typing</p>
+        <h3>Catch a wrong word as you type</h3>
+        <p>A misspelled word is underlined. Right-click it for the correct one, or add a name of your own to the dictionary. It works offline, in 38 languages, and follows the language of the book.</p>
+      </div>
+      <div class="spell-demo" id="spell" data-step="0" aria-label="A misspelled word in the text is underlined, and the correct word is chosen from a menu" role="img">
+        <div class="spell-text">
+          <p>Ada counted them every <span class="spell-word"><span class="wrong">nihgt</span><span class="right">night</span></span></p>
+          <p>and wrote the number down</p>
+          <p>in the book by the lamp.</p>
+        </div>
+        <div class="spell-menu">
+          <span class="pick">night</span><span>nugget</span><span class="line">Add to Dictionary</span><span>Ignore Until Pagatica Closes</span>
+        </div>
+      </div>
+    </article>
+
     <article class="panel">
       <div class="panel-text">
         <p class="path">Design</p>
@@ -173,7 +224,7 @@
       <div class="panel-text">
         <p class="path">Check</p>
         <h3>Problems found before a reader finds them</h3>
-        <p>A missing cover, an empty chapter, a picture that isn't there or a link that leads nowhere. Then the EPUB file itself is checked.</p>
+        <p>A missing cover, an empty chapter, a picture that isn't there or a link that leads nowhere. Then the official EPUB checker goes through the finished file.</p>
       </div>
       <div class="check-demo" aria-live="off">
         <div class="check-state">
@@ -214,18 +265,24 @@
     </article>
 
     <div class="grid">
-      <div><h4>Markdown and text files</h4><p>Import .md and .txt files. Each one becomes a chapter.</p></div>
+      <div><h4>Markdown and text files</h4><p>Import .md and .txt files. Footnotes and links between chapters carry into the book.</p></div>
       <div><h4>Write in the app</h4><p>Type a chapter in the editor. A formatting bar adds bold, headings, lists and links.</p></div>
       <div><h4>Drag to reorder</h4><p>Move a chapter along the strip of pages. Undo puts it back.</p></div>
       <div><h4>Reader preview</h4><p>See the chapter on a phone, e-reader or tablet as you type.</p></div>
       <div><h4>Ten book fonts</h4><p>Literata, EB Garamond, OpenDyslexic and seven more, carried inside the book.</p></div>
-      <div><h4>Check Book</h4><p>A report of common problems, and a check of the EPUB file.</p></div>
+      <div><h4>Check Book</h4><p>A report of common problems, and the official EPUB checker built in.</p></div>
       <div><h4>Cover and book details</h4><p>Title, authors, language, publisher and description.</p></div>
       <div><h4>Right-to-left books</h4><p>Arabic, Hebrew, Urdu and others turn their pages from right to left.</p></div>
-      <div><h4>Footnotes, pictures, links</h4><p>Notes, pictures and links between chapters carry into the book.</p></div>
+      <div><h4>Pictures and drawings</h4><p>JPEG, PNG, GIF, SVG and WebP files, with captions and descriptions.</p></div>
       <div><h4>Save and reopen</h4><p>Keep the book as a .pagatica project and continue later.</p></div>
       <div><h4>Nothing to install</h4><p>One app file. Its settings stay in a folder beside it.</p></div>
       <div><h4>Light or dark</h4><p>Match the system, or choose Light or Dark in View › Appearance.</p></div>
+      <div><h4>Spell check</h4><p>38 languages, all offline. Add your own names and words.</p></div>
+      <div><h4>Find and replace</h4><p>Search one chapter or the whole book. Links and pictures stay as they are.</p></div>
+      <div><h4>Title page and more</h4><p>Copyright, dedication, about the author and six other pages, ready to fill in.</p></div>
+      <div><h4>Recovery after a crash</h4><p>Pagatica offers your unsaved changes the next time it opens.</p></div>
+      <div><h4>Your place in the book</h4><p>Words, reading time and where each chapter starts.</p></div>
+      <div><h4>Keyboard shortcuts</h4><p>Bold, headings, links, pictures and find, without the mouse.</p></div>
     </div>
   </section>
 

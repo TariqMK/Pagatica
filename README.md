@@ -19,7 +19,7 @@ The window has four stages: **Write**, **Design**, **Check** and **Publish**. Se
 
 ### Write or import each chapter
 
-Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it. **New chapter** and **Import files** follow the last chapter.
+Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it. **New chapter**, **Add page** and **Import files** follow the last chapter.
 
 ### Format without typing Markdown
 
@@ -30,6 +30,14 @@ Use the formatting bar above the chapter text, or the **Format** menu. It adds b
 The reader beside the editor shows the chapter as a reading app will show it: headings, italics, scene breaks, footnotes and pictures. It changes as you type. Select **Phone**, **E-reader** or **Tablet**, and move the text-size slider, to see the text reflow.
 
 An EPUB has no fixed pages. Each reading app makes its own pages to fit the screen and the reader's settings. So Pagatica gives a chapter's place in words: its word count, its reading time and where it starts in the book, such as "starts at 42%".
+
+### Find mistakes while you write
+
+**Spell check** underlines a misspelled word as you type. It works offline, in 38 languages, and follows the book's language. **Find and Replace** searches one chapter or the whole book.
+
+### Add the pages around the chapters
+
+**Add page** makes a title page, a copyright page, a dedication and seven other pages. Pagatica fills in the title, the author and the publisher from the book details, and puts each page in its usual place.
 
 ### Design the book
 
@@ -54,7 +62,10 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
   <img src="assets/screenshots/check-light.png" alt="The Check stage: a summary that says the book is ready to export with one warning, and a report of the book, each chapter and the EPUB file, with a Go to Chapter button on the warning" width="840">
 </picture>
 
-**Check** finds the common problems before a reader or a store does: a missing title or cover, a cover that is too small, empty chapters, missing pictures and links that lead nowhere. It also builds the book and checks the EPUB file itself. Each problem has a button that takes you to the fix.
+**Check** finds the common problems before a reader or a store does: a missing title or cover, a cover that is too small, empty chapters, missing pictures and links that lead nowhere. Then it builds the book and runs [EPUBCheck](https://www.w3.org/publishing/epubcheck/), the official EPUB checker, on the file. EPUBCheck is part of the app and works offline. A problem in a chapter, the cover or the book details has a button that takes you to it.
+
+> [!NOTE]
+> A store can have rules of its own that EPUBCheck does not test.
 
 ### Add the cover and book details, then export
 
@@ -70,7 +81,9 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 - Pagatica works offline. It needs no account.
 - Your chapters, pictures and books stay on your computer. Pagatica sends none of them anywhere.
 - No tracking, no analytics and no adverts.
-- Pagatica keeps its settings and its log file in the `Pagatica-data` folder next to the app.
+- Pagatica keeps its settings, its log file and the words you add to the dictionary in the `Pagatica-data` folder next to the app.
+- While a book has unsaved changes, a recovery copy of it is kept in the same folder. Pagatica removes the copy when you save, or when you close the book.
+- Spell check and EPUBCheck run on your computer. They send nothing.
 - The app keeps a log file, `Pagatica.log`, in the `Pagatica-data` folder. It records what the app does and any errors, including file names, to help fix problems. It never records the text of your book. It never leaves your computer unless you send it. To find it, select **Help > View Logs**.
 - When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
 - **Report a Problem** opens a page on GitHub in your browser. Nothing is sent until you submit it there.
@@ -91,6 +104,9 @@ Pagatica runs on:
    - Linux: `Pagatica-vX.Y.Z-linux-x64.tar.gz`
 3. Put the app in a folder you can write to, such as Applications or Documents. Pagatica makes its `Pagatica-data` folder there.
 4. Open the app.
+
+> [!NOTE]
+> The first check unpacks EPUBCheck into `Pagatica-data`. It needs about 130 MB of disk space.
 
 > [!NOTE]
 > On Linux, unpack the file first with `tar -xzf Pagatica-vX.Y.Z-linux-x64.tar.gz`.
@@ -127,7 +143,7 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 1. In **Write**, select **File > Import Chapters…**, then choose one or more Markdown or text files. You can also drop the files on the window.
 2. To write a chapter in the app, select **New chapter** after the last chapter, or **Book > New Chapter**.
 3. Select **Design**. Select a reading style and a font.
-4. Select **Check**. Fix any problems in the report. Each problem has a button that takes you to the fix.
+4. Select **Check**. Fix any problems in the report.
 5. Select **Publish**. Enter the title and the author.
 6. Select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px.
 7. Select **Export EPUB…**. Choose where to save the book.
@@ -149,6 +165,8 @@ Select the text, then select a button in the formatting bar or an item in the **
 | Numbered list | Ctrl+Shift+7 | ⇧⌘7 |
 | Scene break | Ctrl+Shift+Enter | ⇧⌘Return |
 | Link | Ctrl+K | ⌘K |
+| Picture | Ctrl+Shift+P | ⇧⌘P |
+| Find and replace | Ctrl+F | ⌘F |
 
 **Quote** has a button and a menu item but no shortcut. To open the book details in **Publish** from the keyboard, press Ctrl+Shift+D (⇧⌘D on macOS).
 
@@ -156,6 +174,65 @@ To hide the reader while you write, select **View > Show Preview While Writing**
 
 > [!NOTE]
 > The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
+
+### Add and place a picture
+
+1. Put the cursor where the picture goes.
+2. Select the picture button in the formatting bar, or **Format > Picture…**, then choose one or more files. You can also drop picture files on the text, or paste a copied picture.
+3. In the reader, drag the picture to where it belongs. A line shows the paragraph it lands next to, and the picture snaps to the left, centre or right.
+4. Drag a corner to resize it. The size snaps to 25%, 33%, 50%, 67%, 75% and 100% of the text width. Press Esc to cancel a drag.
+
+The controls under the text do the same without a mouse:
+
+- **Left** and **Right** run the text beside the picture. **Centre** and **Full width** give it its own space.
+- The slider, **−** and **+** set the width, from 10% to 100% of the text.
+- **Move Up** and **Move Down** move it past one paragraph.
+- The two fields set a description, which readers' devices read aloud, and a caption.
+
+To change a picture later, select it in the reader, or put the cursor on its line in the text.
+
+Pagatica accepts JPEG, PNG, GIF, SVG and WebP files. If a picture's file is missing, the chapter card shows a red mark and the bar under the text names the file. Select the name to go to the picture, then select **Find File…**.
+
+> [!NOTE]
+> Pagatica links to your picture files and does not copy them. Keep them where they are, relative to the project file. A pasted picture has no file, so Pagatica saves it in a `pictures` folder next to the chapter or the project.
+
+### Find and replace
+
+1. Select **Edit > Find and Replace…**.
+2. Type the text to find. Select **This chapter** or **Whole book**.
+3. Select **Next** or **Previous** to go through the matches.
+4. To change the text, type the new text in **Replace with**. Select **Replace** for one match or **Replace All** for every match.
+
+In the whole book, Pagatica shows the number of matches and asks before it replaces them. To put them back, select **Edit > Undo Replace All**. In one chapter, press Ctrl+Z (⌘Z on macOS) in the text.
+
+The search covers the text of the chapters. It does not change chapter titles, or the addresses of links and pictures.
+
+> [!NOTE]
+> **Undo Replace All** leaves out a chapter that you edited after the replacement.
+
+### Check the spelling
+
+1. In **Publish**, set the book's language. The spelling follows it.
+2. Right-click an underlined word, then select the correct word.
+3. If the word is right, select **Add to Dictionary**, or **Ignore Until Pagatica Closes**.
+
+To turn it off, select **Edit > Check Spelling While Typing**.
+
+> [!NOTE]
+> Chinese, Finnish, Japanese and Urdu have no dictionary. The bar under the text says so when a book has no dictionary for its language.
+
+### Add a title page and other pages
+
+1. Select **Add page** after the last chapter, or **Book > Add Page**.
+2. Select a page:
+   - Before the chapters: **Title Page**, **Copyright**, **Dedication**, **Epigraph**, **Foreword** or **Introduction**.
+   - After the chapters: **Afterword**, **Acknowledgements**, **About the Author** or **Also by the Author**.
+3. Write or change the text of the page.
+
+These pages have no chapter number. A book has one of each. If the page is already there, Pagatica opens it.
+
+> [!NOTE]
+> Enter the book details first. A page takes the title, the author and the publisher when you add it, and does not change with them later.
 
 ### Write in Markdown
 
@@ -166,6 +243,7 @@ To hide the reader while you write, select **View > Show Preview While Writing**
 | `*italic*` and `**bold**` | *italic* and **bold** |
 | `* * *` on its own line | A scene break |
 | `![A lighthouse](pictures/lens.png)` | The picture, from a folder next to the chapter file |
+| `![A lighthouse](lens.png "Caption"){.picture .left width=40%}` | The picture on the left, at 40% of the text width, with a caption |
 | `[the next chapter](02-the-lamp-room.md)` | A link to that chapter |
 | `Text[^1]` and `[^1]: The note.` | A footnote |
 
@@ -181,6 +259,17 @@ Text files have no formatting. A blank line starts a new paragraph, and `* * *` 
 
 > [!WARNING]
 > Always keep a separate backup of your work. Copy your chapters, pictures, `.pagatica` project files and finished EPUBs to another drive or a cloud folder. Pagatica is free software with no warranty, and a crash, a bug or a failed disk could lose work that has no other copy.
+
+### Recover changes after a crash
+
+While a book has unsaved changes, Pagatica updates a recovery copy about every 10 seconds. If the app closes before you save, it offers the copy the next time it opens.
+
+- **Recover** opens the book with the changes. Your project file stays as it is until you save.
+- **Don't Recover** moves the copy to the Trash or Recycle Bin.
+- **Ask Me Later** keeps the copy and asks the next time.
+
+> [!WARNING]
+> The recovery copy is not a backup. Save your book, and keep a separate copy of it.
 
 ### Undo a change to the chapter list
 
@@ -223,6 +312,13 @@ You need Python 3.12 or later.
 
 Run from source, the app keeps its data in `Pagatica-data/` in the project folder.
 
+Spell check and EPUBCheck need files that are not in the repository. Without them, the app runs and leaves those checks out. To make them:
+
+    .venv/bin/pip install -e ".[dev,bundle]"
+    .venv/bin/python scripts/bundle_tools.py
+
+The script downloads the dictionaries from two fixed GitHub commits. It packs EPUBCheck with a Java runtime for your system.
+
 </details>
 
 <details>
@@ -231,12 +327,14 @@ Run from source, the app keeps its data in `Pagatica-data/` in the project folde
     .venv/bin/python -m pytest
     .venv/bin/ruff check .
 
+The tests that need the dictionaries or EPUBCheck are skipped until you run `scripts/bundle_tools.py`.
+
 The end-to-end check exports a made-up book through the app's command-line mode and checks the EPUB file on disk. Run it from source, or against a built app with `--app`:
 
     .venv/bin/python scripts/check_e2e.py
     .venv/bin/python scripts/check_e2e.py --app dist/Pagatica.app/Contents/MacOS/Pagatica
 
-Every build also accepts `--self-test`. It builds the window without showing it, loads every bundled file, exports a sample book and prints `Pagatica vX.Y.Z`.
+Every build also accepts `--self-test`. It builds the window without showing it, loads every bundled file, exports a sample book, runs EPUBCheck on it and prints `Pagatica vX.Y.Z`.
 
 </details>
 
@@ -250,17 +348,25 @@ flowchart LR
     B --> C[convert.py: well-formed XHTML]
     C --> P[Reader preview]
     C --> E[epub.py: EPUB 3 file]
-    E --> K[check.py: EPUB checks]
+    E --> K[check.py and EPUBCheck]
     B <--> S[.pagatica project file]
 ```
 
 - `pagatica/book.py`: the book model, chapter import and project files.
+- `pagatica/pictures.py`: the text line that places a picture, and finding missing files.
 - `pagatica/convert.py`: Markdown and text to XHTML. It drops unsafe HTML and resolves pictures and links between chapters.
 - `pagatica/epub.py`: writes the EPUB 3 file, with an EPUB 2 table of contents for older readers. It writes to a temporary file first, so a cancelled export changes nothing.
-- `pagatica/check.py`: the checks behind **Check Book**. They cover the common problems; they are not a full EPUBCheck run.
+- `pagatica/check.py`: the checks behind **Check Book**. They cover the common problems.
+- `pagatica/epubcheck.py`: runs the bundled EPUBCheck and turns its report into problems and warnings.
+- `pagatica/spelling.py` and `pagatica/find.py`: spell check, and find and replace.
+- `pagatica/matter.py`: the pages before and after the chapters.
+- `pagatica/recovery.py`: the recovery copy of unsaved changes.
+- `pagatica/packs.py`: unpacks the bundled dictionaries and EPUBCheck when they are first needed.
 - `pagatica/ui/`: the Qt window with its four stages (`main_window.py`), its own widgets (`cards.py`, `widgets.py`), the light and dark colours (`theme.py`), the dialogs and the background tasks.
 
 Headless export: `pagatica --export book.pagatica book.epub`. The exit code is 0 for a clean book, 2 for a book with check problems and 1 when nothing was written.
+
+Check a finished file: `pagatica --epubcheck book.epub`. The exit code is 0 for no messages, 2 for problems or warnings and 1 when EPUBCheck did not run.
 
 </details>
 

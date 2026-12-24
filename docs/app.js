@@ -127,7 +127,7 @@ const STYLES = [
 
 function startStyles() {
   const page = $("style-page");
-  const tabs = document.querySelectorAll(".seg span");
+  const tabs = document.querySelectorAll(".seg [data-s]");
   let i = 0;
   const show = () => {
     const s = STYLES[i];
@@ -139,6 +139,36 @@ function startStyles() {
   show();
   if (REDUCED) return;
   every(3000, () => { i = (i + 1) % STYLES.length; show(); });
+}
+
+// ---- Pictures: side and size ---------------------------------------------------------------------
+
+const PLACES = [["left", 25], ["left", 36], ["center", 36], ["right", 36], ["right", 25], ["center", 25]];
+
+function startPictures() {
+  let i = 0;
+  const show = () => {
+    const [side, width] = PLACES[i];
+    $("pic-page").dataset.side = side;
+    $("pic").style.setProperty("--w", width);
+    $("pic-track").style.width = `${width}%`;
+    $("pic-pct").textContent = `${width}%`;
+    document.querySelectorAll(".pic-seg span").forEach((s) => s.classList.toggle("on", s.dataset.p === side));
+  };
+  show();
+  if (REDUCED) return;
+  every(2400, () => { i = (i + 1) % PLACES.length; show(); });
+}
+
+// ---- Spell check: underlined, menu, chosen, corrected -------------------------------------------
+
+function startSpelling() {
+  const demo = $("spell");
+  let step = 0;
+  const show = () => { demo.dataset.step = step; };
+  if (REDUCED) { step = 1; show(); return; }
+  show();
+  every(1500, () => { step = (step + 1) % 5; show(); });
 }
 
 // ---- Check Book --------------------------------------------------------------------------------
@@ -153,13 +183,13 @@ function startCheck() {
   const checking = (step) => {
     barBox.classList.remove("is-hidden");
     h.textContent = "Checking the book";
-    sub.textContent = step <= 5 ? `Chapter ${step} of 5` : "Checking the EPUB file";
+    sub.textContent = step <= 5 ? `Chapter ${step} of 5` : "Running the official EPUB checker";
     bar.style.transform = `scaleX(${Math.min(step, 6) / 6})`;
   };
   const warning = () => {
     barBox.classList.add("is-hidden");
     h.textContent = "1 warning";
-    sub.textContent = "The book can be exported. Double-click a warning to go to it.";
+    sub.textContent = "The book can be exported. One button takes you to the chapter.";
     row.classList.remove("is-hidden");
   };
   const clean = () => {
@@ -251,5 +281,7 @@ wireDownloads();
 startHero();
 startMarkdown();
 startStyles();
+startPictures();
+startSpelling();
 startCheck();
 startImport();
