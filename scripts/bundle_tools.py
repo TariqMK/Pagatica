@@ -8,6 +8,7 @@ pip install ".[bundle]". It downloads the dictionaries from two pinned GitHub co
 from __future__ import annotations
 
 import importlib.util
+import random
 import sys
 import time
 import urllib.request
@@ -74,14 +75,16 @@ SOURCES = {
 
 
 def fetch(url: str) -> bytes:
-    for attempt in range(4):
+    """Downloads one file. GitHub can be busy for a minute (503), so it waits longer each time."""
+    for wait in (2, 5, 10, 20, 40, 0):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
-                return r.read()
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                return reply.read()
         except OSError as exc:
-            if getattr(exc, "code", None) == 404 or attempt == 3:
+            gone = getattr(exc, "code", None) in (401, 403, 404, 410)
+            if gone or not wait:
                 raise SystemExit(f"Can't download {url}: {exc}") from exc
-            time.sleep(2**attempt)
+            time.sleep(wait + random.random() * wait)
     raise AssertionError
 
 
@@ -139,7 +142,7 @@ def epubcheck() -> int:
 
 def main() -> int:
     (ASSETS / "spelling").mkdir(exist_ok=True)
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(4) as pool:
         total = sum(pool.map(dictionary, SOURCES))
     print(f"{len(SOURCES)} dictionaries, {total / 1e6:.1f} MB")
     print(f"EPUBCheck with Java, {epubcheck() / 1e6:.1f} MB")
