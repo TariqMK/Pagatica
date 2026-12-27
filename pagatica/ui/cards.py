@@ -6,7 +6,15 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QTextDocument
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
@@ -18,6 +26,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -128,6 +137,46 @@ class ChapterCardDelegate(QStyledItemDelegate):
             p.setPen(QColor(c.paper))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "!")
         p.restore()
+
+
+class StripTile(QToolButton):
+    """An action beside the chapter cards, the size of one, with a dashed edge.
+
+    The edge is painted here because a style sheet draws a dashed border as separate sides and
+    corners, whose dashes don't meet."""
+
+    RADIUS = 6
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("tile")
+        self.setText(text)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        self.setFixedSize(ChapterCardDelegate.CARD)
+        self.setIconSize(QSize(18, 18))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def paintEvent(self, event):
+        c = theme.colors()
+        hover = self.underMouse()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        edge = QPainterPath()
+        edge.addRoundedRect(
+            QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), self.RADIUS, self.RADIUS
+        )
+        if hover or self.isDown():
+            p.fillPath(edge, theme.qc(c.ink, 0.10 if self.isDown() else 0.05))
+        pen = QPen(theme.mix(c.line, c.ink, 0.25 if hover else 0.0), 1)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        # A whole number of dashes, so the last one meets the first
+        step = edge.length() / round(edge.length() / 7)
+        pen.setDashPattern([step * 4 / 7, step * 3 / 7])
+        p.setPen(pen)
+        p.drawPath(edge)
+        p.end()
+        super().paintEvent(event)  # The icon and label
 
 
 def excerpt_of(text: str, limit: int = 260) -> str:

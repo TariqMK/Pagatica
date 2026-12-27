@@ -84,6 +84,7 @@ from .cards import (
     LengthBar,
     ReaderView,
     Segmented,
+    StripTile,
     StyleCard,
     excerpt_of,
     status_dot,
@@ -604,30 +605,20 @@ class MainWindow(QMainWindow):
         tiles = QHBoxLayout(self.strip_tiles)
         tiles.setSpacing(10)
         tiles.setContentsMargins(0, 0, 0, 22)
-        self.add_tile = QToolButton(objectName="tile")
-        self.import_tile = QToolButton(objectName="tile")
-        for tile, action, text in (
-            (self.add_tile, self.add_action, "New\nchapter"),
-            (self.import_tile, self.import_action, "Import\nfiles"),
+        self.add_tile = StripTile("New\nchapter")
+        self.import_tile = StripTile("Import\nfiles")
+        for tile, action in (
+            (self.add_tile, self.add_action),
+            (self.import_tile, self.import_action),
         ):
-            tile.setText(text)
             tile.setToolTip(action.toolTip() or action.text())
             tile.setAccessibleName(action.text().rstrip("…"))
             tile.clicked.connect(action.trigger)
-            tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            tile.setFixedSize(ChapterCardDelegate.CARD)
-            tile.setIconSize(QSize(18, 18))
-            tile.setCursor(Qt.CursorShape.PointingHandCursor)
             tiles.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.page_tile = QToolButton(objectName="tile")
-        self.page_tile.setText("Add\npage")
+        self.page_tile = StripTile("Add\npage")
         self.page_tile.setToolTip("Add a title page, a dedication or another page")
         self.page_tile.setAccessibleName("Add Page")
         self.page_tile.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.page_tile.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        self.page_tile.setFixedSize(ChapterCardDelegate.CARD)
-        self.page_tile.setIconSize(QSize(18, 18))
-        self.page_tile.setCursor(Qt.CursorShape.PointingHandCursor)
         tiles.insertWidget(1, self.page_tile, 0, Qt.AlignmentFlag.AlignVCenter)
         s.addWidget(self.strip_tiles)
         s.addStretch(1)
@@ -1213,8 +1204,7 @@ class MainWindow(QMainWindow):
             #findBar {{ background: {c.bar}; border-bottom: 1px solid {c.hair}; }}
             #findBar QPushButton#small {{ padding: 5px 10px; }}
             #findBar QCheckBox {{ color: {c.ink2}; }}
-            #tile {{ border: 1px dashed {c.line}; border-radius: 6px; background: transparent; }}
-            #tile:hover {{ border-color: {c.muted}; background: {tool_hover}; }}
+            #tile {{ border: none; background: transparent; padding: 14px 0 10px 0; }}
             #editorCard {{ background: {c.card}; border: 1px solid {c.hair}; border-radius: 12px; }}
             #formatRow {{ background: transparent; border-bottom: 1px solid {c.hair}; }}
             #chapterTitle, #editor {{ background: {c.card}; color: {c.ink}; border: none;
