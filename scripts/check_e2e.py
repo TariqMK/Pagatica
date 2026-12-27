@@ -231,6 +231,21 @@ if (work / "rtl.epub").is_file():
 else:
     check("Urdu book reads right to left", False, f"exit {code}")
 
+plain = work / "plain.pagatica"
+project(plain, chapters, cover=None)
+code, _ = run(app, "--export", str(plain), str(work / "plain.epub"))
+if (work / "plain.epub").is_file():
+    with zipfile.ZipFile(work / "plain.epub") as zf:
+        picture = "OEBPS/images/cover.png"
+        size = zf.read(picture)[16:24] if picture in zf.namelist() else b""
+    check(
+        "Book without a cover picture gets a plain cover",
+        code == 0 and size == struct.pack(">II", 1600, 2560),
+        f"exit {code}",
+    )
+else:
+    check("Book without a cover picture gets a plain cover", False, f"exit {code}")
+
 fonted = work / "font.pagatica"
 project(fonted, chapters, font="opendyslexic")
 code, _ = run(app, "--export", str(fonted), str(work / "font.epub"))

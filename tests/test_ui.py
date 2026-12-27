@@ -147,7 +147,7 @@ def test_check_report_sorts_issues_and_goes_stale_after_an_edit(window):
     window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "x")]), None)
     window.select_chapter(window.book.chapters[0].id)
     issues = [
-        Issue(WARNING, "The book has no cover. Most readers and stores expect one."),
+        Issue(WARNING, "The cover is 80 × 90 px. Use at least 1600 × 2560 px so it stays sharp."),
         Issue(WARNING, "This chapter is empty.", "One"),
         Issue(WARNING, "Points to a missing file: a.png.", "chapter-001.xhtml"),
     ]
@@ -168,7 +168,7 @@ def test_publish_summary(window):
     lines = [label.text() for label in window.summary_lines if label.isVisible() or label.text()]
     assert window.export_name.text() == "Sea a story.epub"
     assert lines[0] == "1 chapter · 2 words"  # The picture is not words
-    assert lines[1] == "1 picture · no cover"
+    assert lines[1] == "1 picture · plain cover"
 
 
 def test_helpers():
@@ -336,3 +336,50 @@ def test_remember_folder_for_a_file_not_yet_written(window, tmp_path):
     assert window.start_folder() == str(tmp_path)
     window.remember_folder(tmp_path)
     assert window.start_folder() == str(tmp_path)
+
+
+def test_subtitle_shows_on_the_typeset_cover_and_is_kept(window):
+    window.load_book(Book(title="T", author="A", chapters=[Chapter("One", "text")]), None)
+    before = window.big_cover.grab().toImage()
+    window.subtitle_edit.setText("A novel")
+    window.subtitle_edit.textEdited.emit("A novel")
+    assert window.book.subtitle == "A novel" and window.isWindowModified()
+    assert window.big_cover.grab().toImage() != before
+    window.load_book(Book(title="Other", chapters=[Chapter("One", "text")]), None)
+    assert window.subtitle_edit.text() == ""
+
+
+def test_a_book_without_a_cover_picture_is_exported_with_a_plain_cover(qapp, tmp_path):
+    import zipfile
+
+    from PySide6.QtGui import QImage
+
+    from pagatica.check import check_book
+    from pagatica.ui.workers import ExportWorker
+
+    def exported(**details):
+        book = Book(chapters=[Chapter("One", "text")], **details)
+        assert not any("cover" in i.message.lower() for i in check_book(book))
+        out = tmp_path / "b.epub"
+        assert ExportWorker(book, out).work().notes == []
+        with zipfile.ZipFile(out) as zf:
+            assert "OEBPS/cover.xhtml" in zf.namelist()
+            assert 'name="cover" content="cover-image"' in zf.read("OEBPS/content.opf").decode()
+            return QImage.fromData(zf.read("OEBPS/images/cover.png"))
+
+    plain = exported(title="Harbour")
+    assert (plain.width(), plain.height()) == (1600, 2560)
+    subtitled = exported(title="Harbour", subtitle="A novel")
+    full = exported(title="Harbour", subtitle="A novel", author="Ada Moss")
+    assert plain != subtitled and subtitled != full
+    exported(title="Extraordinarily" * 4 + " long title" * 30, subtitle="Long " * 80)
+
+
+def test_plain_cover_keeps_long_words_inside(qapp):
+    from PySide6.QtGui import QColor, QImage
+
+    from pagatica.ui import plain_cover
+
+    image = QImage.fromData(plain_cover.png(Book(title="W" * 60, author="M" * 90)))
+    edges = {image.pixelColor(x, y).name() for x in (60, 1560) for y in range(0, 2560, 4)}
+    assert edges == {QColor(plain_cover.CLOTH).name()}

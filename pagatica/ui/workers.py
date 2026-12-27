@@ -17,6 +17,7 @@ from ..book import Book, chapter_labels
 from ..check import check_book, check_epub
 from ..epub import CONTENT, ExportCancelled, ExportError, chapter_file, write_epub
 from ..update_check import UpdateError, check
+from . import plain_cover
 
 log = logging.getLogger(__name__)
 
@@ -64,11 +65,12 @@ class ExportWorker(Worker):
     def __init__(self, book: Book, path: Path):
         super().__init__()
         self.book = copy.deepcopy(book)
+        self.plain_cover = None if book.cover else plain_cover.png(book)
         self.path = path
 
     def work(self):
         started = time.monotonic()
-        result = write_epub(self.book, self.path, self.report)
+        result = write_epub(self.book, self.path, self.report, self.plain_cover)
         result.notes.extend(i.message for i in check_epub(self.path))
         log.info(
             "Exported %s: %d chapters, %d pictures, %d bytes in %.1f s (%d notes)",
@@ -89,6 +91,7 @@ class CheckWorker(Worker):
     def __init__(self, book: Book):
         super().__init__()
         self.book = copy.deepcopy(book)
+        self.plain_cover = None if book.cover else plain_cover.png(book)
 
     def work(self):
         issues = check_book(self.book)
@@ -98,7 +101,7 @@ class CheckWorker(Worker):
             prefix="pagatica-check-", ignore_cleanup_errors=True
         ) as tmp:
             out = Path(tmp) / "check.epub"
-            write_epub(self.book, out, self.report)
+            write_epub(self.book, out, self.report, self.plain_cover)
             issues.extend(check_epub(out))
             return issues, True, self._epubcheck(out, issues)
 

@@ -983,6 +983,7 @@ class MainWindow(QMainWindow):
         form.addSpacing(18)
 
         self.title_edit = QLineEdit(placeholderText="The Harbour Keeper")
+        self.subtitle_edit = QLineEdit(placeholderText="Optional")
         self.author_edit = QLineEdit(placeholderText="Mara Ellison")
         self.author_edit.setToolTip("Separate several authors with a semicolon")
         self.language_combo = QComboBox(editable=True)
@@ -1014,6 +1015,13 @@ class MainWindow(QMainWindow):
             return box
 
         form.addLayout(field("Title", self.title_edit))
+        form.addLayout(
+            field(
+                "Subtitle",
+                self.subtitle_edit,
+                "Shown under the title. Pagatica doesn't add it to a cover picture.",
+            )
+        )
         form.addLayout(
             field("Authors", self.author_edit, "Separate several authors with a semicolon")
         )
@@ -1077,6 +1085,7 @@ class MainWindow(QMainWindow):
         row.addWidget(side)
 
         self.title_edit.textEdited.connect(self.on_details_edited)
+        self.subtitle_edit.textEdited.connect(self.on_details_edited)
         self.author_edit.textEdited.connect(self.on_details_edited)
         self.publisher_edit.textEdited.connect(self.on_details_edited)
         self.description_edit.textChanged.connect(self.on_details_edited)
@@ -1376,6 +1385,7 @@ class MainWindow(QMainWindow):
         self.book, self.project_path = book, path
         self.undo_stack.clear()
         self.title_edit.setText(book.title)
+        self.subtitle_edit.setText(book.subtitle)
         self.author_edit.setText(book.author)
         self.language_combo.setCurrentText(language_label(book.language))
         self.publisher_edit.setText(book.publisher)
@@ -1837,6 +1847,7 @@ class MainWindow(QMainWindow):
             return
         b = self.book
         b.title = self.title_edit.text()
+        b.subtitle = self.subtitle_edit.text()
         b.author = self.author_edit.text()
         b.language = language_code(self.language_combo.currentText()) or "en"
         b.publisher = self.publisher_edit.text()
@@ -1915,11 +1926,14 @@ class MainWindow(QMainWindow):
 
     def refresh_cover(self):
         b = self.book
-        self.strip_cover.set_book(b.title, b.author, b.cover)
-        self.big_cover.set_book(b.title, b.author, b.cover)
+        self.strip_cover.set_book(b)
+        self.big_cover.set_book(b)
         self.remove_cover_button.setEnabled(b.cover is not None)
         if b.cover is None:
-            self.cover_info.setText("No cover yet. Use a JPEG or PNG, ideally 1600 × 2560 px.")
+            self.cover_info.setText(
+                "Plain cover made from the book details. To use your own, choose a JPEG or PNG, "
+                "ideally 1600 × 2560 px."
+            )
         elif not b.cover.is_file():
             self.cover_info.setText(f"{b.cover.name} can't be found. Choose the cover again.")
         else:
@@ -1940,6 +1954,8 @@ class MainWindow(QMainWindow):
     def refresh_style_ui(self):
         style = get_style(self.book.style)
         self.style_actions[style.key].setChecked(True)
+        for cover in (self.strip_cover, self.big_cover):
+            cover.update()  # A plain cover uses the book's font
         font = get_font(self.book.font)
         key = font.key if font else DEFAULT_FONT
         self.font_actions[key].setChecked(True)
@@ -1986,7 +2002,7 @@ class MainWindow(QMainWindow):
         lines = [
             f"{count} chapter{'s' if count != 1 else ''} · {b.word_count():,} words",
             f"{pictures} picture{'s' if pictures != 1 else ''} · "
-            + ("cover" if b.cover else "no cover"),
+            + ("cover" if b.cover else "plain cover"),
             f"{style.name} · " + (f"{font.name}, carried inside" if font else DEFAULT_NAME),
             status,
         ]
@@ -2051,8 +2067,12 @@ class MainWindow(QMainWindow):
             body = body.replace("<hr/>", '<p class="first" align="center">⁂</p>')
         else:
             b = self.book
-            author = f"<p class='first' align='center'>{_html(b.author)}</p>" if b.author else ""
-            body = f"<p>&nbsp;</p><p>&nbsp;</p><h1>{_html(b.display_title())}</h1>{author}"
+            lines = "".join(
+                f"<p class='first' align='center'>{_html(line)}</p>"
+                for line in (b.subtitle.strip(), b.author)
+                if line
+            )
+            body = f"<p>&nbsp;</p><p>&nbsp;</p><h1>{_html(b.display_title())}</h1>{lines}"
         scroll = self.page.verticalScrollBar().value()
         sides = {}
         if ch and ch.format == MARKDOWN:
@@ -2551,7 +2571,9 @@ class MainWindow(QMainWindow):
         if not by_area["book"]:
             self.check_list.addWidget(self._ok_row("Title, author and language"))
         if not by_area["cover"]:
-            self.check_list.addWidget(self._ok_row("Cover"))
+            self.check_list.addWidget(
+                self._ok_row("Cover" if self.book.cover else "Plain cover, from the book details")
+            )
 
         self._report_heading("Chapters")
         flagged = {}

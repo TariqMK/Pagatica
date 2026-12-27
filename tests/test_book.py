@@ -84,7 +84,7 @@ def test_project_round_trip_keeps_relative_paths(tmp_path):
     (tmp_path / "pics").mkdir()
     cover = tmp_path / "pics" / "cover.jpg"
     cover.write_bytes(b"x")
-    book = Book(title="T", author="A", cover=cover, style="modern")
+    book = Book(title="T", subtitle="S", author="A", cover=cover, style="modern")
     book.chapters = [Chapter("One", "Text", base_dir=tmp_path / "pics", source_name="one.md")]
     path = tmp_path / "book.pagatica"
     save_project(book, path)
@@ -96,6 +96,7 @@ def test_project_round_trip_keeps_relative_paths(tmp_path):
     assert loaded.chapters[0].title == "One"
     assert loaded.identifier == book.identifier
     assert loaded.style == "modern"
+    assert loaded.subtitle == "S"
 
 
 @pytest.mark.parametrize(

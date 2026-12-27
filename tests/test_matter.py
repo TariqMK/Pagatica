@@ -26,6 +26,11 @@ def test_details_fill_the_pages_and_empty_ones_are_left_out():
     assert "Published by" not in book().chapters[1].text
 
 
+def test_title_page_has_the_subtitle_under_the_title():
+    b = Book(title="Harbour", subtitle="A novel", author="Ada Moss")
+    assert matter.new_page("title", b).text == "# Harbour\n\nA novel\n\nAda Moss"
+
+
 def test_chapter_numbers_skip_pages():
     assert chapter_labels(book())[4] == "Chapter 2"
 

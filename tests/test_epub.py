@@ -38,6 +38,20 @@ def test_epub_structure_passes_checks(tmp_path):
         assert "OEBPS/cover.xhtml" in zf.namelist()
 
 
+def test_subtitle_is_a_second_title(tmp_path):
+    book = sample_book(tmp_path)
+    out = tmp_path / "book.epub"
+    for subtitle, titles in (("", 1), ("Lamps & tides", 2)):
+        book.subtitle = subtitle
+        write_epub(book, out)
+        assert check_epub(out) == []
+        with zipfile.ZipFile(out) as zf:
+            opf = zf.read("OEBPS/content.opf").decode()
+        assert opf.count("<dc:title") == titles
+    assert opf.index("The Harbour Keeper</dc:title>") < opf.index("Lamps &amp; tides</dc:title>")
+    assert 'refines="#subtitle" property="title-type">subtitle<' in opf
+
+
 def test_no_chapters_is_refused(tmp_path):
     with pytest.raises(ExportError, match="no chapters"):
         write_epub(Book(title="Empty"), tmp_path / "x.epub")

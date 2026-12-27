@@ -37,7 +37,7 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 
 ### Add the pages around the chapters
 
-**Add page** makes a title page, a copyright page, a dedication and seven other pages. Pagatica fills in the title, the author and the publisher from the book details, and puts each page in its usual place.
+**Add page** makes a title page, a copyright page, a dedication and seven other pages. Pagatica fills in the title, the subtitle, the author and the publisher from the book details, and puts each page in its usual place.
 
 ### Design the book
 
@@ -62,7 +62,7 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
   <img src="assets/screenshots/check-light.png" alt="The Check stage: a summary that says the book is ready to export with one warning, and a report of the book, each chapter and the EPUB file, with a Go to Chapter button on the warning" width="840">
 </picture>
 
-**Check** finds the common problems before a reader or a store does: a missing title or cover, a cover that is too small, empty chapters, missing pictures and links that lead nowhere. Then it builds the book and runs [EPUBCheck](https://www.w3.org/publishing/epubcheck/), the official EPUB checker, on the file. EPUBCheck is part of the app and works offline. A problem in a chapter, the cover or the book details has a button that takes you to it.
+**Check** finds the common problems before a reader or a store does: a missing title, a cover that is too small, empty chapters, missing pictures and links that lead nowhere. Then it builds the book and runs [EPUBCheck](https://www.w3.org/publishing/epubcheck/), the official EPUB checker, on the file. EPUBCheck is part of the app and works offline. A problem in a chapter, the cover or the book details has a button that takes you to it.
 
 > [!NOTE]
 > A store can have rules of its own that EPUBCheck does not test.
@@ -71,10 +71,12 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/publish-dark.png">
-  <img src="assets/screenshots/publish-light.png" alt="The Publish stage: the cover shown as a bound book, the title, authors, language, publisher and description, and a summary of the EPUB file with the Export EPUB button" width="840">
+  <img src="assets/screenshots/publish-light.png" alt="The Publish stage: the cover shown as a bound book, the title, subtitle, authors, language, publisher and description, and a summary of the EPUB file with the Export EPUB button" width="840">
 </picture>
 
-**Publish** holds the cover, the book details and the export. Set the title, the authors, the language, the publisher and the description that readers show. The summary lists what goes in the file before you export. Books in Arabic, Hebrew, Urdu and other right-to-left languages turn their pages from right to left.
+**Publish** holds the cover, the book details and the export. Set the title, the subtitle, the authors, the language, the publisher and the description that readers show. The summary lists what goes in the file before you export.
+
+A book without a cover picture gets a plain cover with its title, subtitle and authors. Books in Arabic, Hebrew, Urdu and other right-to-left languages turn their pages from right to left.
 
 ## Privacy
 
@@ -144,8 +146,8 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 2. To write a chapter in the app, select **New chapter** after the last chapter, or **Book > New Chapter**.
 3. Select **Design**. Select a reading style and a font.
 4. Select **Check**. Fix any problems in the report.
-5. Select **Publish**. Enter the title and the author.
-6. Select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px.
+5. Select **Publish**. Enter the title and the author. Enter a subtitle if the book has one.
+6. To use your own cover, select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px. If you choose none, Pagatica makes a plain cover from the book details.
 7. Select **Export EPUB…**. Choose where to save the book.
 
 > [!TIP]
@@ -232,7 +234,7 @@ To turn it off, select **Edit > Check Spelling While Typing**.
 These pages have no chapter number. A book has one of each. If the page is already there, Pagatica opens it.
 
 > [!NOTE]
-> Enter the book details first. A page takes the title, the author and the publisher when you add it, and does not change with them later.
+> Enter the book details first. A page takes the title, the subtitle, the author and the publisher when you add it, and does not change with them later.
 
 ### Write in Markdown
 
@@ -360,6 +362,7 @@ flowchart LR
 - `pagatica/epubcheck.py`: runs the bundled EPUBCheck and turns its report into problems and warnings.
 - `pagatica/spelling.py` and `pagatica/find.py`: spell check, and find and replace.
 - `pagatica/matter.py`: the pages before and after the chapters.
+- `pagatica/ui/plain_cover.py`: the cover of a book without a cover picture.
 - `pagatica/recovery.py`: the recovery copy of unsaved changes.
 - `pagatica/packs.py`: unpacks the bundled dictionaries and EPUBCheck when they are first needed.
 - `pagatica/ui/`: the Qt window with its four stages (`main_window.py`), its own widgets (`cards.py`, `widgets.py`), the light and dark colours (`theme.py`), the dialogs and the background tasks.

@@ -6,6 +6,7 @@ from pagatica import epubcheck, matter, packs
 from pagatica.book import Book, Chapter
 from pagatica.check import ERROR, WARNING
 from pagatica.epub import write_epub
+from pagatica.ui import plain_cover
 from pagatica.ui.workers import CheckWorker
 
 needs_pack = pytest.mark.skipif(
@@ -20,7 +21,9 @@ def _data(tmp_path_factory, monkeypatch):
 
 
 def book():
-    b = Book(title="Harbour", author="Ada Moss", language="en", publisher="Quay")
+    b = Book(
+        title="Harbour", subtitle="A novel", author="Ada Moss", language="en", publisher="Quay"
+    )
     b.chapters = [Chapter("Arrival", "Text with a note.[^1]\n\n[^1]: The note.")]
     for kind in matter.PAGES:
         b.chapters.insert(matter.place_for(b.chapters, kind), matter.new_page(kind, b))
@@ -47,9 +50,9 @@ def test_report_is_turned_into_issues():
 
 
 @needs_pack
-def test_a_book_with_every_page_is_clean(tmp_path):
+def test_a_book_with_every_page_is_clean(qapp, tmp_path):
     out = tmp_path / "b.epub"
-    write_epub(book(), out)
+    write_epub(book(), out, plain_cover=plain_cover.png(book()))
     assert epubcheck.run(out) == ("5.4.0", [])
 
 
@@ -117,13 +120,13 @@ def test_an_older_copy_in_use_stays_whole(tmp_path, monkeypatch):
     assert not old.exists() and (new / "file").exists()
 
 
-def test_check_works_without_the_pack(monkeypatch):
+def test_check_works_without_the_pack(qapp, monkeypatch):
     monkeypatch.setattr(epubcheck, "available", lambda: False)
     _issues, built, note = CheckWorker(book()).work()
     assert built and "isn't part of this copy" in note
 
 
-def test_problems_name_their_chapter(monkeypatch):
+def test_problems_name_their_chapter(qapp, monkeypatch):
     from pagatica.check import Issue
 
     monkeypatch.setattr(epubcheck, "available", lambda: True)

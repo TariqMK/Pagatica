@@ -29,15 +29,16 @@ from PySide6.QtWidgets import (
 )
 
 from .. import spelling
+from ..book import Book
 from ..pictures import CENTER, FULL, IMAGE_TYPES, LEFT, MARK, MAX_WIDTH, MIN_WIDTH, RIGHT
-from . import theme
+from . import plain_cover, theme
 
 CHAPTER_ID = Qt.ItemDataRole.UserRole
 CHAPTER_WORDS = Qt.ItemDataRole.UserRole + 1
 
 
 class CoverView(QWidget):
-    """The book drawn as a bound volume: the cover picture (or set type) with a spine edge."""
+    """The book drawn as a bound volume: its cover picture or plain cover, with a spine edge."""
 
     clicked = Signal()
 
@@ -52,16 +53,16 @@ class CoverView(QWidget):
         self._pad = pad if pages else 0
         self._book_size = QSize(width, height)
         self._pixmap: QPixmap | None = None
-        self._title = ""
-        self._author = ""
+        self._book = Book()
         self._clickable = clickable
         if clickable:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-    def set_book(self, title: str, author: str, cover: Path | None) -> None:
-        self._title, self._author = title, author
+    def set_book(self, book: Book) -> None:
+        self._book = book
         self._pixmap = None
+        cover = book.cover
         if cover and cover.is_file():
             reader = QImageReader(str(cover))
             reader.setAutoTransform(True)
@@ -115,6 +116,7 @@ class CoverView(QWidget):
                 p.drawLine(QPointF(x, block.top() + 1), QPointF(x, block.bottom() - 1))
                 x += 1.5
 
+        spine = max(3.0, w * 0.06)
         p.save()
         p.setClipPath(path)
         if self._pixmap:
@@ -127,9 +129,8 @@ class CoverView(QWidget):
                 QRectF(pm.rect()),
             )
         else:
-            self._paint_typeset(p, book)
+            plain_cover.paint(p, book, self._book, spine)
         # Spine: a darker band with a thin highlight where the cover hinges.
-        spine = max(3.0, w * 0.06)
         p.fillRect(QRectF(book.left(), book.top(), spine, h), QColor(0, 0, 0, 46))
         p.fillRect(QRectF(book.left() + spine, book.top(), 1, h), QColor(255, 255, 255, 60))
         p.restore()
@@ -137,33 +138,6 @@ class CoverView(QWidget):
         p.setPen(edge)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
-
-    def _paint_typeset(self, p: QPainter, book: QRectF) -> None:
-        """No cover picture: a plain cloth cover with the title set in serif."""
-        cloth = QColor("#e9e4da") if not theme.is_dark() else QColor("#3a3833")
-        ink = QColor("#2b2722") if not theme.is_dark() else QColor("#e9e4da")
-        p.fillRect(book, cloth)
-        w = book.width()
-        inner = book.adjusted(w * 0.14, book.height() * 0.16, -w * 0.08, -book.height() * 0.1)
-        title_font = QFont(theme.serif_family())
-        title_font.setPixelSize(max(9, round(w * 0.13)))  # 9 px is the smallest that reads
-        p.setFont(title_font)
-        p.setPen(ink)
-        title = self._title or "Untitled book"
-        flags = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap
-        used = p.boundingRect(inner, flags, title)
-        p.drawText(inner, flags, title)
-        rule_y = used.bottom() + w * 0.08
-        p.fillRect(QRectF(book.center().x() - w * 0.1, rule_y, w * 0.2, 1), ink)
-        if self._author and w >= 100:  # On a small cover the author would be too small to read
-            author_font = QFont(theme.serif_family())
-            author_font.setPixelSize(max(6, round(w * 0.08)))
-            p.setFont(author_font)
-            p.drawText(
-                QRectF(inner.left(), rule_y + w * 0.06, inner.width(), inner.bottom() - rule_y),
-                flags,
-                self._author,
-            )
 
 
 class MarkdownHighlighter(QSyntaxHighlighter):

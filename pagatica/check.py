@@ -97,7 +97,7 @@ def check_book(book: Book) -> list[Issue]:
         )
 
     if book.cover is None:
-        add(Issue(WARNING, "The book has no cover. Most readers and stores expect one."))
+        pass  # The book gets the plain cover
     elif not book.cover.is_file():
         add(Issue(ERROR, f"Cover not found: {book.cover.name}. Choose the cover again."))
     elif book.cover.suffix.lower() not in (".jpg", ".jpeg", ".png"):

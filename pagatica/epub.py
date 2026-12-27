@@ -85,7 +85,9 @@ def _cover_media_type(path: Path) -> str | None:
     return t if t in ("image/jpeg", "image/png") else None
 
 
-def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str, bytes], list]:
+def build_files(
+    book: Book, progress: Progress | None = None, plain_cover: bytes | None = None
+) -> tuple[dict[str, bytes], list]:
     """Returns {path in zip: bytes} in writing order (mimetype first), plus notes."""
     notes: list[str] = []
     lang = book.language.strip() or "en"
@@ -119,6 +121,7 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
     manifest: list[str] = []
     spine: list[str] = []
     cover_id = None
+    cover: tuple[str, bytes] | None = None
     if book.cover:
         media = _cover_media_type(book.cover)
         if not book.cover.is_file():
@@ -126,22 +129,25 @@ def build_files(book: Book, progress: Progress | None = None) -> tuple[dict[str,
         elif not media:
             notes.append("Cover must be a JPEG or PNG picture. The book has no cover.")
         else:
-            ext = ".jpg" if media == "image/jpeg" else ".png"
-            content[f"images/cover{ext}"] = book.cover.read_bytes()
-            cover_id = "cover-image"
-            manifest.append(
-                f'<item id="cover-image" href="images/cover{ext}" media-type="{media}" '
-                'properties="cover-image"/>'
-            )
-            cover_body = (
-                f'<section class="cover" epub:type="cover">'
-                f'<img src="images/cover{ext}" alt="{_escape_attr(title)}"/></section>'
-            )
-            content["cover.xhtml"] = _page(title, lang, cover_body).encode()
-            manifest.append(
-                '<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>'
-            )
-            spine.append('<itemref idref="cover" linear="yes"/>')
+            cover = media, book.cover.read_bytes()
+    elif plain_cover:
+        cover = "image/png", plain_cover
+    if cover:
+        media, picture = cover
+        ext = ".jpg" if media == "image/jpeg" else ".png"
+        content[f"images/cover{ext}"] = picture
+        cover_id = "cover-image"
+        manifest.append(
+            f'<item id="cover-image" href="images/cover{ext}" media-type="{media}" '
+            'properties="cover-image"/>'
+        )
+        cover_body = (
+            f'<section class="cover" epub:type="cover">'
+            f'<img src="images/cover{ext}" alt="{_escape_attr(title)}"/></section>'
+        )
+        content["cover.xhtml"] = _page(title, lang, cover_body).encode()
+        manifest.append('<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>')
+        spine.append('<itemref idref="cover" linear="yes"/>')
 
     for asset in images.assets.values():
         try:
@@ -214,6 +220,15 @@ def _opf(book: Book, title: str, lang: str, manifest, spine, cover_id) -> str:
         f"<dc:language>{_escape(lang)}</dc:language>",
         f'<meta property="dcterms:modified">{modified}</meta>',
     ]
+    if book.subtitle.strip():
+        meta[1:2] = [
+            f'<dc:title id="title">{_escape(title)}</dc:title>',
+            '<meta refines="#title" property="title-type">main</meta>',
+            '<meta refines="#title" property="display-seq">1</meta>',
+            f'<dc:title id="subtitle">{_escape(book.subtitle.strip())}</dc:title>',
+            '<meta refines="#subtitle" property="title-type">subtitle</meta>',
+            '<meta refines="#subtitle" property="display-seq">2</meta>',
+        ]
     for i, name in enumerate(a.strip() for a in book.author.split(";") if a.strip()):
         meta.append(f'<dc:creator id="creator{i + 1}">{_escape(name)}</dc:creator>')
         meta.append(
@@ -255,14 +270,20 @@ def _ncx(book: Book, title: str) -> str:
     )
 
 
-def write_epub(book: Book, path: Path, progress: Progress | None = None) -> ExportResult:
+def write_epub(
+    book: Book,
+    path: Path,
+    progress: Progress | None = None,
+    plain_cover: bytes | None = None,
+) -> ExportResult:
     """Builds the book into a temporary file beside the target, then moves it into place.
 
+    plain_cover is a PNG used when the book has no cover picture of its own (ui/plain_cover.py).
     A cancelled or failed export leaves nothing behind and never touches an existing file.
     """
     if not book.chapters:
         raise ExportError("The book has no chapters. Add or import a chapter first.")
-    files, notes = build_files(book, progress)
+    files, notes = build_files(book, progress, plain_cover)
     tmp = path.with_name(f".{path.name}.part")
     try:
         with zipfile.ZipFile(tmp, "w") as zf:

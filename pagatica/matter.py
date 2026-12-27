@@ -14,7 +14,7 @@ class Page:
     name: str
     front: bool
     epub_type: str
-    text: str  # {title}, {author}, {publisher} and {year} come from the book's details
+    text: str  # {title}, {subtitle}, {author}, {publisher} and {year} come from the book's details
     heading: bool = True  # Shows its name at the top of the page
     centred: bool = False
 
@@ -23,7 +23,8 @@ class Page:
 PAGES = {
     p.kind: p
     for p in (
-        Page("title", "Title Page", True, "titlepage", "# {title}\n\n{author}\n\n{publisher}",
+        Page("title", "Title Page", True, "titlepage",
+             "# {title}\n\n{subtitle}\n\n{author}\n\n{publisher}",
              heading=False, centred=True),
         Page("copyright", "Copyright", True, "copyright-page",
              "Copyright © {year} {author}\n\nAll rights reserved. No part of this book may be "
@@ -48,18 +49,24 @@ def page_of(ch: Chapter) -> Page | None:
     return PAGES.get(ch.kind)
 
 
+def author_names(book: Book) -> str:
+    """The authors as a reader sees them: "Ada Moss and Ben Lee"."""
+    names = [a.strip() for a in book.author.split(";") if a.strip()]
+    return " and ".join(names) if len(names) < 3 else ", ".join(names)
+
+
 def new_page(kind: str, book: Book) -> Chapter:
     page = PAGES[kind]
-    names = [a.strip() for a in book.author.split(";") if a.strip()]
     values = {
         "title": book.title.strip(),
-        "author": " and ".join(names) if len(names) < 3 else ", ".join(names),
+        "subtitle": book.subtitle.strip(),
+        "author": author_names(book),
         "publisher": book.publisher.strip(),
         "year": str(date.today().year),
     }
     blocks = []
     for block in page.text.split("\n\n"):
-        needs = [k for k in ("title", "publisher") if f"{{{k}}}" in block]
+        needs = [k for k in ("title", "subtitle", "publisher") if f"{{{k}}}" in block]
         if all(values[k] for k in needs):
             blocks.append(block.format(**values).strip())
     text = "\n\n".join(b for b in blocks if b)

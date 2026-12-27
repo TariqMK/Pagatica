@@ -53,7 +53,7 @@ def self_test() -> int:
 
         window = None
         try:
-            from pagatica.ui import theme
+            from pagatica.ui import plain_cover, theme
             from pagatica.ui.main_window import MainWindow
 
             if theme.icon("plus").isNull():
@@ -71,7 +71,7 @@ def self_test() -> int:
             book = Book(title="Self-test", author="Pagatica", chapters=[chapter, Chapter("Two")])
             window.load_book(book, None)
             out = tmp_path / "self-test.epub"
-            write_epub(book, out)
+            write_epub(book, out, plain_cover=plain_cover.png(book))
             problems.extend(f"EPUB check: {i.message}" for i in check_epub(out))
             from pagatica.fonts import FONTS, VARIANTS
 
@@ -81,7 +81,7 @@ def self_test() -> int:
                 if not theme.book_font_family(key):
                     problems.append(f"Font can't be loaded: {font.name}")
             book.font = "literata"
-            write_epub(book, out)
+            write_epub(book, out, plain_cover=plain_cover.png(book))
             problems.extend(f"EPUB check with a font: {i.message}" for i in check_epub(out))
             import truststore  # noqa: F401  (the update check needs it in the build)
 
@@ -163,6 +163,22 @@ def _qt_message_handler(mode, context, message):
     logging.getLogger("pagatica.qt").log(level, "%s", message)
 
 
+def _plain_cover(book) -> bytes | None:
+    """The cover for a book without a cover picture. Drawing it needs Qt, but no display."""
+    if book.cover:
+        return None
+    if not sys.platform.startswith("win"):  # Offscreen Qt finds no system fonts on Windows
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    from pagatica.ui import plain_cover
+
+    picture = plain_cover.png(book)
+    del app
+    return picture
+
+
 def export_command(project: str, out: str) -> int:
     """Headless export for scripts: pagatica --export book.pagatica book.epub.
 
@@ -179,7 +195,7 @@ def export_command(project: str, out: str) -> int:
             for issue in problems:
                 _print(f"Problem: {issue.message}")
             return 1
-        result = write_epub(book, Path(out))
+        result = write_epub(book, Path(out), plain_cover=_plain_cover(book))
     except (ProjectError, ExportError) as exc:
         _print(str(exc))
         return 1

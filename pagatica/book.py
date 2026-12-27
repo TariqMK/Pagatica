@@ -49,6 +49,7 @@ class Chapter:
 @dataclass
 class Book:
     title: str = ""
+    subtitle: str = ""
     author: str = ""
     language: str = "en"
     publisher: str = ""
@@ -181,6 +182,7 @@ def to_project_dict(book: Book, project_path: Path) -> dict:
         "version": PROJECT_VERSION,
         "book": {
             "title": book.title,
+            "subtitle": book.subtitle,
             "author": book.author,
             "language": book.language,
             "publisher": book.publisher,
@@ -224,6 +226,7 @@ def from_project_dict(data: object, project_path: Path) -> Book:
 
     book = Book(
         title=text(meta, "title"),
+        subtitle=text(meta, "subtitle"),
         author=text(meta, "author"),
         language=text(meta, "language", "en") or "en",
         publisher=text(meta, "publisher"),

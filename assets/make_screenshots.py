@@ -94,6 +94,7 @@ def draw_cover(path: Path) -> None:
     )
     font.setPixelSize(70)
     p.setFont(font)
+    p.drawText(QRectF(100, 660, 1400, 120), Qt.AlignmentFlag.AlignHCenter, "A novel")
     p.drawText(QRectF(100, 2250, 1400, 120), Qt.AlignmentFlag.AlignHCenter, "Mara Ellison")
     p.end()
     img.save(str(path), quality=88)
@@ -145,6 +146,7 @@ def main() -> int:
     def sample() -> Book:
         book = Book(
             title="The Harbour Keeper",
+            subtitle="A novel",
             author="Mara Ellison",
             language="en-GB",
             font="literata",
