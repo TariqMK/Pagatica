@@ -9,6 +9,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .styles import clean_layout
+
 PROJECT_SUFFIX = ".pagatica"
 PROJECT_FORMAT = "pagatica-project"
 PROJECT_VERSION = 1
@@ -57,6 +59,7 @@ class Book:
     cover: Path | None = None
     style: str = "classic"
     font: str = ""  # A key from fonts.FONTS; empty means the reader's default
+    layout: dict[str, str] = field(default_factory=dict)  # Steps from styles.LAYOUT
     identifier: str = field(default_factory=new_identifier)
     chapters: list[Chapter] = field(default_factory=list)
 
@@ -190,6 +193,7 @@ def to_project_dict(book: Book, project_path: Path) -> dict:
             "cover": _rel(book.cover, root),
             "style": book.style,
             "font": book.font,
+            "layout": book.layout,
             "identifier": book.identifier,
         },
         "chapters": [
@@ -234,6 +238,7 @@ def from_project_dict(data: object, project_path: Path) -> Book:
         cover=_abs(text(meta, "cover") or None, root),
         style=text(meta, "style", "classic") or "classic",
         font=text(meta, "font"),
+        layout=clean_layout(meta.get("layout")),
         identifier=text(meta, "identifier") or new_identifier(),
     )
     for item in chapters_data:

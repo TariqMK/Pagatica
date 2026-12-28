@@ -43,15 +43,19 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/design-dark.png">
-  <img src="assets/screenshots/design-light.png" alt="The Design stage: the four reading styles as samples, the fonts as letter samples, a bar with each chapter as long as its word count, and the chapter on a phone" width="840">
+  <img src="assets/screenshots/design-light.png" alt="The Design stage: a saved profile at the top, the four reading styles as samples, the first layout controls, and the chapter on a phone" width="840">
 </picture>
 
-**Reading style.** Pick **Classic**, **Modern**, **Large print** or **Compact**. Each card shows a sample set in that style. The style sets the typeface family, the text size, the line spacing and the paragraph indents in the finished book.
+**Reading style.** Pick **Classic**, **Modern**, **Large print** or **Compact**. Each card shows a sample set in that style. The style sets the typeface family and the text size, and the starting point for the layout.
+
+**Layout.** Change the spacing without changing the style. Set the space between paragraphs, the first-line indent, the line spacing, the text alignment, hyphenation, the side margins, and the size, position and spacing of chapter headings. **Reset** puts back the layout of the reading style.
 
 **Font.** Pick one of 10 fonts made for reading: Literata, EB Garamond, Libre Baskerville, Crimson Pro, Lora, Merriweather, Source Serif 4, Alegreya, Atkinson Hyperlegible and OpenDyslexic. Pagatica puts the font in the book, so the book looks the same in every reader. The book carries only the styles it uses, such as italic or bold. **Reader's default** puts no font in the book.
 
 > [!NOTE]
-> Some readers let people choose their own font and text size. Their choice replaces the ones in the book.
+> Some readers let people choose their own font, text size, spacing and margins. Their choice replaces the ones in the book.
+
+**Profile.** Save the reading style, the layout and the font under a name. Then choose that name in any other book to use the same design.
 
 **The book by chapter length.** Each chapter is a bar as long as its word count. Select a chapter to show it on the reader.
 
@@ -83,7 +87,7 @@ A book without a cover picture gets a plain cover with its title, subtitle and a
 - Pagatica works offline. It needs no account.
 - Your chapters, pictures and books stay on your computer. Pagatica sends none of them anywhere.
 - No tracking, no analytics and no adverts.
-- Pagatica keeps its settings, its log file and the words you add to the dictionary in the `Pagatica-data` folder next to the app.
+- Pagatica keeps its settings, your design profiles, its log file and the words you add to the dictionary in the `Pagatica-data` folder next to the app.
 - While a book has unsaved changes, a recovery copy of it is kept in the same folder. Pagatica removes the copy when you save, or when you close the book.
 - Spell check and EPUBCheck run on your computer. They send nothing.
 - The app keeps a log file, `Pagatica.log`, in the `Pagatica-data` folder. It records what the app does and any errors, including file names, to help fix problems. It never records the text of your book. It never leaves your computer unless you send it. To find it, select **Help > View Logs**.
@@ -144,7 +148,7 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 
 1. In **Write**, select **File > Import Chapters…**, then choose one or more Markdown or text files. You can also drop the files on the window.
 2. To write a chapter in the app, select **New chapter** after the last chapter, or **Book > New Chapter**.
-3. Select **Design**. Select a reading style and a font.
+3. Select **Design**. Select a reading style and a font. Adjust the layout if you want to.
 4. Select **Check**. Fix any problems in the report.
 5. Select **Publish**. Enter the title and the author. Enter a subtitle if the book has one.
 6. To use your own cover, select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px. If you choose none, Pagatica makes a plain cover from the book details.
@@ -152,6 +156,17 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 
 > [!TIP]
 > Name your files `01-arrival.md`, `02-the-lamp-room.md` and so on. Pagatica imports them in that order and uses the heading, or the file name, as the chapter title.
+
+### Use the same design in another book
+
+1. In **Design**, select the reading style, the layout and the font.
+2. Select **Save As…** at the top and enter a name.
+3. Open the other book. In **Design**, choose the name in the **Profile** list.
+
+To change a profile, choose it, change the design, then select **Update**. To rename or delete it, select **More**.
+
+> [!NOTE]
+> A profile is a starting point. If you update or delete it, books that already use it keep their design.
 
 ### Format your text
 
@@ -361,6 +376,8 @@ flowchart LR
 - `pagatica/check.py`: the checks behind **Check Book**. They cover the common problems.
 - `pagatica/epubcheck.py`: runs the bundled EPUBCheck and turns its report into problems and warnings.
 - `pagatica/spelling.py` and `pagatica/find.py`: spell check, and find and replace.
+- `pagatica/styles.py`: the reading styles and layout choices, for the book and for the preview.
+- `pagatica/profiles.py`: the saved design profiles.
 - `pagatica/matter.py`: the pages before and after the chapters.
 - `pagatica/ui/plain_cover.py`: the cover of a book without a cover picture.
 - `pagatica/recovery.py`: the recovery copy of unsaved changes.

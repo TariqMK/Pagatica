@@ -190,7 +190,8 @@ def build_files(
                 f'@font-face {{ font-family: "{font.name}"; font-weight: {weight}; '
                 f'font-style: {style}; src: url("{href}"); }}\n'
             )
-    content["style.css"] = (epub_css(book.style, font) + font_faces).encode()
+    css = epub_css(book.style, font, book.layout, is_rtl(lang))
+    content["style.css"] = (css + font_faces).encode()
     content["toc.ncx"] = _ncx(book, title).encode()
 
     manifest[:0] = [

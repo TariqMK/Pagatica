@@ -129,6 +129,7 @@ def main() -> int:
 
     from pagatica import update_check
     from pagatica.book import Book, import_chapter
+    from pagatica.profiles import Design
     from pagatica.settings import Settings, SettingsStore
     from pagatica.ui.main_window import MainWindow
     from pagatica.ui.workers import CheckWorker
@@ -161,7 +162,9 @@ def main() -> int:
         # The window applies View > Appearance when it opens, so set the scheme there.
         window = MainWindow(SettingsStore(None), Settings(appearance=scheme))
         window.resize(*SIZE)
-        window.load_book(sample(), None)
+        book = sample()
+        window.profiles.save("My novels", Design.of(book))  # In memory only
+        window.load_book(book, None)
         window.setWindowModified(False)
         window.show()
         window.select_chapter(window.book.chapters[1].id)

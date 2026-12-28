@@ -407,7 +407,9 @@ def chapter_body(
     body = _place_pictures(writer.close_all().strip(), preview_width if preview else None)
     page = matter.page_of(chapter)
     if page and page.centred and preview:
-        body = re.sub(r'<p(?: class="first")?>', '<p class="first" align="center">', body)
+        centre = 'style="text-align: center"'  # Wins over the book's own alignment
+        body = re.sub(r'<p(?: class="first")?>', f'<p class="first" {centre}>', body)
+        body = re.sub(r"<(h1|li)>", rf"<\1 {centre}>", body)
         body = body.replace("</p>", '</p><p class="first">&nbsp;</p>')
     if title and not (page and not page.heading) and not re.match(r"<h1[\s>]", body):
         body = f'<h1 class="chapter-title">{_escape(title)}</h1>\n{body}'

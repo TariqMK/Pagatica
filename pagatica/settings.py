@@ -42,6 +42,23 @@ def _from_stored(value: str, data_dir: Path) -> str:
     return str(p if p.is_absolute() else (data_dir / p).resolve())
 
 
+def keep_broken(path: Path, exc: Exception) -> str:
+    """Copies an unreadable file beside itself. Returns a sentence that says where the copy is."""
+    stem = f"{path.stem}.broken-{date.today().isoformat()}"
+    copy = path.with_name(f"{stem}.json")
+    n = 2
+    while copy.exists():
+        copy = path.with_name(f"{stem}-{n}.json")
+        n += 1
+    try:
+        shutil.copy2(path, copy)
+        where = f"A copy of the old file is in {copy.name} in the {path.parent.name} folder."
+    except OSError:
+        where = "Pagatica couldn't make a copy of the old file."
+    log.warning("%s unreadable (%s); kept a copy at %s; using defaults", path.name, exc, copy)
+    return where
+
+
 class SettingsStore:
     def __init__(self, data_dir: Path | None):
         self.data_dir = data_dir
@@ -74,17 +91,7 @@ class SettingsStore:
         return settings
 
     def _keep_broken(self, exc: Exception) -> None:
-        copy = self.path.with_name(f"settings.broken-{date.today().isoformat()}.json")
-        n = 2
-        while copy.exists():
-            copy = self.path.with_name(f"settings.broken-{date.today().isoformat()}-{n}.json")
-            n += 1
-        try:
-            shutil.copy2(self.path, copy)
-            where = f"A copy of the old file is in {copy.name} in the {self.data_dir.name} folder."
-        except OSError:
-            where = "Pagatica couldn't make a copy of the old file."
-        log.warning("Settings file unreadable (%s); kept a copy at %s; using defaults", exc, copy)
+        where = keep_broken(self.path, exc)
         self.problem = f"Pagatica couldn't read its settings and started with the defaults. {where}"
 
     def save(self, settings: Settings) -> None:

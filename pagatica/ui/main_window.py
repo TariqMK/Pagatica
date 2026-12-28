@@ -68,12 +68,22 @@ from ..book import (
 )
 from ..check import ERROR, check_book, image_size
 from ..convert import chapter_body
+from ..epub import is_rtl
 from ..feedback import report_url
 from ..fonts import DEFAULT_FONT, DEFAULT_NAME, DEFAULT_SUMMARY, FONTS, get_font
 from ..paths import file_manager_name
+from ..profiles import Design, ProfileStore, clean_name
 from ..recovery import Recovery
 from ..settings import Settings, SettingsStore, add_recent
-from ..styles import STYLES, get_style, preview_css
+from ..styles import (
+    LAYOUT,
+    PREVIEW_MARGINS,
+    STYLES,
+    get_style,
+    layout_steps,
+    preview_css,
+    preview_heading_px,
+)
 from . import theme
 from .cards import (
     CHAPTER_EXCERPT,
@@ -100,6 +110,7 @@ from .widgets import (
     CoverView,
     MarkdownHighlighter,
     PageView,
+    StillCombo,
     picture_files,
 )
 from .workers import CheckWorker, ExportWorker, UpdateWorker, start
@@ -118,6 +129,17 @@ IMPORT_FILTER = "Markdown and text (*.md *.markdown *.mdown *.mkd *.txt *.text);
 PROJECT_FILTER = f"Pagatica projects (*{PROJECT_SUFFIX});;All files (*)"
 RECOVERY_MS = 10_000  # Unsaved changes are never older than this in the recovery copy
 PICTURE_FILTER = f"Pictures ({' '.join('*' + ext for ext in pictures.IMAGE_TYPES)})"
+LAYOUT_ROWS = [  # Choice, label and tooltip, in the order shown in Design
+    ("gap", "Space between paragraphs", ""),
+    ("indent", "First-line indent", "The first paragraph after a heading or a break has none"),
+    ("line", "Line spacing", ""),
+    ("align", "Text alignment", ""),
+    ("hyphens", "Hyphenation", "Splits long words at the end of a line. The preview can't show it"),
+    ("margins", "Side margins", "Added to the margins of the reading app"),
+    ("heading_size", "Heading size", ""),
+    ("heading_align", "Heading position", ""),
+    ("heading_space", "Space around headings", ""),
+]
 COVER_FILTER = "Pictures (*.jpg *.jpeg *.png);;All files (*)"
 
 
@@ -191,6 +213,8 @@ class MainWindow(QMainWindow):
     def __init__(self, store: SettingsStore, settings: Settings, notices: list[str] | None = None):
         super().__init__()
         self.store, self.settings = store, settings
+        self.profiles = ProfileStore(store.data_dir)
+        self.profile: str | None = None  # The profile the book's design came from
         self.book = Book()
         self.project_path: Path | None = None
         self.current_id: str | None = None
@@ -246,6 +270,8 @@ class MainWindow(QMainWindow):
 
         self.load_book(Book(), None)
         self.set_stage(settings.stage if settings.stage in dict(STAGES) else "write")
+        if self.profiles.problem:
+            notices = [*(notices or []), self.profiles.problem]
         for notice in notices or []:
             QTimer.singleShot(0, lambda n=notice: QMessageBox.warning(self, APP_NAME, n))
 
@@ -825,6 +851,9 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(28, 24, 28, 28)
         v.setSpacing(12)
 
+        v.addLayout(self._build_profile_bar())
+        v.addSpacing(12)
+
         self._section(v, "Reading style", "Paragraphs, spacing and type size")
         grid = QGridLayout()
         grid.setSpacing(12)
@@ -837,6 +866,10 @@ class MainWindow(QMainWindow):
             self.style_cards[key] = card
             grid.addWidget(card, i // 2, i % 2)
         v.addLayout(grid)
+        v.addSpacing(12)
+
+        self._section(v, "Layout", "Starts from the reading style")
+        v.addLayout(self._build_layout_rows())
         v.addSpacing(12)
 
         self._section(v, "Font", "Carried inside the book")
@@ -870,6 +903,64 @@ class MainWindow(QMainWindow):
         self.design_slot_layout.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.design_slot)
         return page
+
+    def _build_profile_bar(self) -> QHBoxLayout:
+        """The saved designs: choose one, save this one, or change the chosen one."""
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        title = _label("Profile", "sectionTitle")
+        title.setFont(theme.ui_font(delta=2, weight=QFont.Weight.Medium))
+        row.addWidget(title)
+        row.addSpacing(8)
+        self.profile_combo = StillCombo()
+        self.profile_combo.setAccessibleName("Design profile")
+        self.profile_combo.setToolTip("A reading style, layout and font you saved under a name")
+        self.profile_combo.setMinimumWidth(150)
+        self.profile_combo.setMaximumWidth(280)
+        self.profile_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.profile_combo.activated.connect(
+            lambda i: self.apply_profile(self.profile_combo.itemText(i))
+        )
+        row.addWidget(self.profile_combo, 1)
+        self.save_profile_button = QPushButton("Save As…")
+        self.save_profile_button.setToolTip("Save this style, layout and font as a new profile")
+        self.save_profile_button.clicked.connect(self.save_profile_as)
+        row.addWidget(self.save_profile_button)
+        self.update_profile_button = QPushButton("Update")
+        self.update_profile_button.setToolTip("Save your changes to the chosen profile")
+        self.update_profile_button.clicked.connect(self.update_profile)
+        row.addWidget(self.update_profile_button)
+        self.profile_more = QPushButton("More")
+        menu = QMenu(self.profile_more)
+        menu.addAction("Rename…", self.rename_profile)
+        menu.addAction("Delete…", self.delete_profile)
+        self.profile_more.setMenu(menu)
+        row.addWidget(self.profile_more)
+        row.addStretch()
+        return row
+
+    def _build_layout_rows(self) -> QGridLayout:
+        """One row of steps for each layout choice, and a button that clears them all."""
+        rows = QGridLayout()
+        rows.setHorizontalSpacing(16)
+        rows.setVerticalSpacing(8)
+        rows.setColumnStretch(2, 1)
+        self.layout_controls: dict[str, Segmented] = {}
+        for i, (choice, name, tip) in enumerate(LAYOUT_ROWS):
+            steps = Segmented([(k, label) for k, (label, _v) in LAYOUT[choice].items()], "pill")
+            for button in steps.buttons.values():
+                button.setAccessibleName(f"{name}: {button.text()}")
+            label = _label(name, "fieldLabel")
+            for w in (steps, label):
+                w.setToolTip(tip)
+            steps.changed.connect(lambda step, c=choice: self.set_layout_step(c, step))
+            self.layout_controls[choice] = steps
+            rows.addWidget(label, i, 0)
+            rows.addWidget(steps, i, 1)
+        self.reset_layout_button = QPushButton()
+        self.reset_layout_button.clicked.connect(self.reset_layout)
+        rows.addWidget(self.reset_layout_button, len(LAYOUT_ROWS), 1, Qt.AlignmentFlag.AlignLeft)
+        return rows
 
     # ---- Check --------------------------------------------------------------------------------
 
@@ -1383,6 +1474,7 @@ class MainWindow(QMainWindow):
         self._clear_report()
         self._loading = True
         self.book, self.project_path = book, path
+        self.profile = None
         self.undo_stack.clear()
         self.title_edit.setText(book.title)
         self.subtitle_edit.setText(book.subtitle)
@@ -1968,7 +2060,16 @@ class MainWindow(QMainWindow):
             card.setChecked(k == key)
         self.card_delegate.family = self.preview_family()
         self.chapter_list.viewport().update()
-        self.reader.caption.setText(f"{style.name} · {font.name if font else DEFAULT_NAME}")
+        self.refresh_profiles()
+        for choice, step in layout_steps(style.key, self.book.layout).items():
+            self.layout_controls[choice].set_current(step)
+        for choice in ("align", "heading_align"):
+            side = "Right" if is_rtl(self.book.language) else "Left"
+            self.layout_controls[choice].buttons["left"].setText(side)
+        self.reset_layout_button.setText(f"Reset to {style.name}")
+        self.reset_layout_button.setEnabled(bool(self.book.layout))
+        name = f"{style.name}, adjusted" if self.book.layout else style.name
+        self.reader.caption.setText(f"{name} · {font.name if font else DEFAULT_NAME}")
 
     def refresh_design(self):
         self.refresh_style_ui()
@@ -2034,6 +2135,131 @@ class MainWindow(QMainWindow):
             return
         log.info("Reading style: %s -> %s", self.book.style, key)
         self.book.style = key
+        own = get_style(key).steps()
+        self.book.layout = {k: v for k, v in self.book.layout.items() if own[k] != v}
+        self.refresh_style_ui()
+        self.set_dirty()
+        self.refresh_preview()
+
+    # ---- Design profiles ----------------------------------------------------------------------
+
+    def refresh_profiles(self):
+        design = Design.of(self.book)
+        if self.profile not in self.profiles.profiles:
+            self.profile = self.profiles.matching(design)
+        names = self.profiles.names()
+        combo = self.profile_combo
+        if [combo.itemText(i) for i in range(combo.count())] != names:
+            combo.clear()
+            combo.addItems(names)
+        combo.setPlaceholderText("Choose a profile" if names else "No profiles yet")
+        combo.setEnabled(bool(names))
+        combo.setCurrentIndex(names.index(self.profile) if self.profile else -1)
+        changed = bool(self.profile) and self.profiles.profiles[self.profile] != design
+        self.update_profile_button.setEnabled(changed)
+        self.profile_more.setEnabled(bool(self.profile))
+
+    def apply_profile(self, name: str):
+        design = self.profiles.profiles.get(name)
+        if not design:
+            return
+        self.profile = name
+        if design != Design.of(self.book):
+            log.info("Design profile applied: %s, %s", design.style, design.font or "default")
+            design.apply(self.book)
+            self.set_dirty()
+        self.refresh_style_ui()
+        self.refresh_preview()
+
+    def _ask_profile_name(self, title: str, name: str = "") -> str:
+        text, ok = QInputDialog.getText(self, title, "Profile name:", text=name)
+        return clean_name(text) if ok else ""
+
+    def _confirm(self, title: str, text: str, more: str, action: str) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(title)
+        box.setText(text)
+        box.setInformativeText(more)
+        yes = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is yes
+
+    def _change_profiles(self, change, *args) -> bool:
+        try:
+            change(*args)
+        except OSError as exc:
+            log.warning("Couldn't save the design profiles: %s", exc)
+            why = exc.strerror or "the file can't be written"
+            QMessageBox.warning(self, "Design Profiles", f"Can't save your profiles: {why}.")
+            return False
+        return True
+
+    def save_profile_as(self):
+        name = self._ask_profile_name("Save Design Profile")
+        if not name:
+            return
+        old = self.profiles.find(name)
+        if old and not self._confirm(
+            "Save Design Profile",
+            f"Replace the profile “{old}”?",
+            "Books that already use it keep their design.",
+            "Replace",
+        ):
+            return
+        if self._change_profiles(self.profiles.save, name, Design.of(self.book)):
+            self.profile = name
+            self.refresh_profiles()
+            self.say(f"Saved the profile “{name}”")
+
+    def update_profile(self):
+        name = self.profile
+        if name and self._change_profiles(self.profiles.save, name, Design.of(self.book)):
+            self.refresh_profiles()
+            self.say(f"Updated the profile “{name}”")
+
+    def rename_profile(self):
+        old = self.profile
+        name = self._ask_profile_name("Rename Design Profile", old) if old else ""
+        if not name or name == old:
+            return
+        if self.profiles.find(name) not in (None, old):
+            QMessageBox.warning(
+                self, "Rename Design Profile", f"There is already a profile named “{name}”."
+            )
+            return
+        if self._change_profiles(self.profiles.rename, old, name):
+            self.profile = name
+            self.refresh_profiles()
+
+    def delete_profile(self):
+        name = self.profile
+        if name and self._confirm(
+            "Delete Design Profile",
+            f"Delete the profile “{name}”?",
+            "Books that use it keep their design. You can't undo this.",
+            "Delete",
+        ):
+            if self._change_profiles(self.profiles.delete, name):
+                self.profile = None
+                self.refresh_profiles()
+
+    def set_layout_step(self, choice: str, step: str):
+        """Keeps only what differs from the reading style, so the rest follows a new style."""
+        layout = {k: v for k, v in self.book.layout.items() if k != choice}
+        if step != get_style(self.book.style).steps()[choice]:
+            layout[choice] = step
+        self._set_layout(layout)
+
+    def reset_layout(self):
+        self._set_layout({})
+
+    def _set_layout(self, layout: dict[str, str]):
+        if layout == self.book.layout:
+            return
+        log.info("Layout: %s", ", ".join(f"{k} {v}" for k, v in layout.items()) or "as the style")
+        self.book.layout = layout
         self.refresh_style_ui()
         self.set_dirty()
         self.refresh_preview()
@@ -2057,8 +2283,11 @@ class MainWindow(QMainWindow):
         _paper, ink = theme.paper_colors()
         size = 15.0 * self.settings.preview_text_size / 100
         doc = self.page.document()
+        layout, rtl = self.book.layout, is_rtl(self.book.language)
+        self.reader.frame.set_margins(PREVIEW_MARGINS[layout_steps(style.key, layout)["margins"]])
         doc.setDefaultStyleSheet(
-            preview_css(style.key, family, size, spacing) + f"body {{ color: {ink.name()}; }}"
+            preview_css(style.key, family, size, spacing, layout, rtl)
+            + f"body {{ color: {ink.name()}; }}"
         )
         ch = self.preview_chapter()
         if ch:
@@ -2078,6 +2307,8 @@ class MainWindow(QMainWindow):
         if ch and ch.format == MARKDOWN:
             sides = {n: pic.position for n, pic in pictures.picture_lines(ch.text)}
         self.page.show_chapter(f"<html><body>{body}</body></html>", sides)
+        justify = layout_steps(style.key, layout)["align"] == "justify"
+        self.page.set_type(preview_heading_px(style.key, size, layout), justify)
         self.page.verticalScrollBar().setValue(scroll)
 
     def on_device_changed(self, key: str):

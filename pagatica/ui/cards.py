@@ -237,14 +237,20 @@ class DeviceFrame(QWidget):
         self.page = page
         page.setParent(self)
         self.device = DEFAULT_DEVICE
+        self._margins = 1.0
         self.setMinimumSize(220, 300)
         self._screen = QRectF()
 
     def set_device(self, key: str) -> None:
         self.device = key if key in DEVICES else DEFAULT_DEVICE
-        self.page.document().setDocumentMargin(DEVICES[self.device][5])
+        self.set_margins(self._margins)
         self._layout()
         self.update()
+
+    def set_margins(self, scale: float) -> None:
+        """The space beside the text, as a multiple of the device's own margin."""
+        self._margins = scale
+        self.page.document().setDocumentMargin(DEVICES[self.device][5] * scale)
 
     def resizeEvent(self, event):
         self._layout()

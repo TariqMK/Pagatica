@@ -14,14 +14,17 @@ from PySide6.QtGui import (
     QImageReader,
     QPainter,
     QPainterPath,
+    QPen,
     QPixmap,
     QSyntaxHighlighter,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextFormat,
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QFrame,
     QPlainTextEdit,
     QTextBrowser,
@@ -297,6 +300,26 @@ class _Drag:
     active: bool = False
 
 
+class StillCombo(QComboBox):
+    """A list that the scroll wheel passes over, so scrolling the page never changes the choice.
+    The app's style sheet hides the arrow of every list, so this one draws its own."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        c = theme.colors()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(c.ink2 if self.isEnabled() else c.muted), 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        x, y = self.width() - 16, self.height() / 2
+        p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
 class PageView(QTextBrowser):
     """The preview page. Pictures are scaled down to the page width, and while writing they can
     be dragged to another paragraph or side, or resized from a corner."""
@@ -379,6 +402,37 @@ class PageView(QTextBrowser):
                 cur.setPosition(block.position() + start)
                 cur.setPosition(block.position() + m.end(), cur.MoveMode.KeepAnchor)
                 cur.removeSelectedText()
+            block = block.next()
+
+    def set_type(self, heading_px: int, justify: bool) -> None:
+        """Sets the chapter heading's size and justified text, which Qt ignores in a stylesheet."""
+        size = QTextFormat.Property.FontPixelSize
+        block = self.document().begin()
+        while block.isValid():
+            fmt = block.blockFormat()
+            cur = QTextCursor(block)
+            if fmt.headingLevel() == 1:
+                spans, it = [], block.begin()
+                while not it.atEnd():
+                    f = it.fragment()
+                    spans.append((f.position(), f.length(), f.charFormat()))
+                    it += 1
+                for at, length, char in spans:
+                    if char.isImageFormat():
+                        continue
+                    char.clearProperty(QTextFormat.Property.FontSizeAdjustment)
+                    char.setProperty(size, heading_px)
+                    cur.setPosition(at)
+                    cur.setPosition(at + length, cur.MoveMode.KeepAnchor)
+                    cur.setCharFormat(char)
+            elif (
+                justify
+                and not fmt.headingLevel()
+                and not fmt.nonBreakableLines()
+                and fmt.alignment() == Qt.AlignmentFlag.AlignLeft
+            ):
+                fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+                cur.setBlockFormat(fmt)
             block = block.next()
 
     def _shown(self) -> list[_Shown]:
