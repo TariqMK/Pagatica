@@ -4,6 +4,8 @@ import re
 import xml.etree.ElementTree as ET
 
 import pytest
+from PySide6.QtCore import QElapsedTimer, QPoint, Qt
+from PySide6.QtTest import QTest
 
 from pagatica import pictures
 from pagatica.book import Book, Chapter, count_words
@@ -264,9 +266,6 @@ def dragging(window, folder, qapp):
 
 
 def drag(page, start, end, escape=False):
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
-
     view, button = page.viewport(), Qt.MouseButton.LeftButton
     start, end = (QPoint(round(p[0]), round(p[1])) for p in (start, end))
     QTest.mousePress(view, button, pos=start)
@@ -337,3 +336,73 @@ def test_escape_cancels_and_a_click_selects(dragging):
     assert not dragging.picture_bar.isHidden()
     dragging.set_stage("design")
     assert page._picture_at(c) == (None, None)
+
+
+def wait(qapp, ms):
+    clock = QElapsedTimer()
+    clock.start()
+    while clock.elapsed() < ms:
+        qapp.processEvents()
+
+
+@pytest.fixture
+def long_chapter(window, folder, qapp):
+    """A chapter with a scroll bar, which comes and goes each time the page is drawn."""
+    para = "The stairs turned eleven times before they reached the glass. " * 4
+    line = pictures.markup(Picture("a.svg", position=CENTER, width=40))
+    open_book(window, folder, "\n\n".join([para, line, *[para] * 12]))
+    window.show()
+    window.refresh_preview()
+    wait(qapp, 700)
+    assert window.page.verticalScrollBar().maximum() > 0
+    return window
+
+
+def test_a_long_page_is_not_drawn_again_when_nothing_changes(long_chapter, qapp, monkeypatch):
+    drawn = []
+    show = long_chapter.page.show_chapter
+    monkeypatch.setattr(long_chapter.page, "show_chapter", lambda *a: (drawn.append(1), show(*a)))
+    long_chapter.refresh_preview()
+    wait(qapp, 900)
+    assert len(drawn) == 1
+
+
+@pytest.mark.parametrize("device", ["phone", "ereader", "tablet"])
+def test_a_picture_can_be_held_before_it_is_dragged(long_chapter, qapp, device):
+    page = long_chapter.page
+    long_chapter.reader.set_device(device)
+    long_chapter.refresh_preview()
+    wait(qapp, 700)
+    page.verticalScrollBar().setValue(int(page._shown()[0].rect.top()) - 60)
+    c, view, left = (
+        page._shown()[0].rect.center().toPoint(),
+        page.viewport(),
+        Qt.MouseButton.LeftButton,
+    )
+    QTest.mousePress(view, left, pos=c)
+    wait(qapp, 400)
+    end = QPoint(round(page._column().left()) + 5, c.y())
+    QTest.mouseMove(view, end)
+    wait(qapp, 400)
+    QTest.mouseRelease(view, left, pos=end)
+    assert ".left width=40%" in long_chapter.editor.toPlainText()
+
+
+def test_selected_text_on_the_page_stays_selected(long_chapter, qapp):
+    page = long_chapter.page
+    page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())
+    view, left = page.viewport(), Qt.MouseButton.LeftButton
+    QTest.mousePress(view, left, pos=QPoint(60, 60))
+    QTest.mouseMove(view, QPoint(120, 160))
+    QTest.mouseRelease(view, left, pos=QPoint(120, 160))
+    chosen = page.textCursor().selectedText()
+    wait(qapp, 700)
+    assert chosen and page.textCursor().selectedText() == chosen
+
+
+def test_pictures_still_fit_after_the_page_changes_width(long_chapter, qapp):
+    long_chapter.resize(1000, 620)
+    long_chapter.splitter.setSizes([700, 320])
+    wait(qapp, 700)
+    page = long_chapter.page
+    assert abs(page._shown()[0].rect.width() - page.text_width() * 0.4) <= 1

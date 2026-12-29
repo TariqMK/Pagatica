@@ -256,6 +256,10 @@ class MainWindow(QMainWindow):
 
         self.preview_timer = QTimer(self, singleShot=True, interval=250)
         self.preview_timer.timeout.connect(self.refresh_preview)
+        self.fit_timer = QTimer(self, singleShot=True, interval=250)
+        self.fit_timer.timeout.connect(self.refit_preview)
+        self._drawn_for = (0, 0)  # The text width and page width the preview was drawn for
+        self._refitted = False
         self.words_timer = QTimer(self, singleShot=True, interval=400)
         self.words_timer.timeout.connect(self.refresh_counts)
 
@@ -587,7 +591,7 @@ class MainWindow(QMainWindow):
         self.page.picture_clicked.connect(self.select_picture)
         self.page.picture_placed.connect(self.on_picture_dragged)
         self.page.picture_sized.connect(self.on_picture_resized)
-        self.page.width_changed.connect(self.preview_timer.start)
+        self.page.width_changed.connect(self.fit_timer.start)
         self.reader = ReaderView(self.page)
         self.reader.device_changed.connect(self.on_device_changed)
         self.reader.text_size_changed.connect(self.on_text_size_changed)
@@ -2415,6 +2419,8 @@ class MainWindow(QMainWindow):
             preview_css(style.key, family, size, spacing, layout, rtl)
             + f"body, p.contents a {{ color: {ink.name()}; }}"
         )
+        self._drawn_for = (self.page.text_width(), self.page.width())
+        self._refitted = False
         ch = self.preview_chapter()
         if ch:
             inside = matter.inside_section(self.book.chapters)
@@ -2447,6 +2453,19 @@ class MainWindow(QMainWindow):
         justify = layout_steps(style.key, layout)["align"] == "justify"
         self.page.set_type(preview_heading_px(style.key, size, layout), justify)
         self.page.verticalScrollBar().setValue(scroll)
+
+    def refit_preview(self):
+        """Draws the preview again if its width is no longer the one it was drawn for.
+
+        Drawing hides the scroll bar for a moment, which also counts as a change of width. Drawing
+        again for that would never end, and each time drop a picture or selection being dragged."""
+        text_width, page_width = self._drawn_for
+        if self.page.text_width() == text_width:
+            return
+        if self._refitted and self.page.width() == page_width:
+            return  # The page needs the scroll bar at one width and not at the other
+        self.refresh_preview()
+        self._refitted = True
 
     def on_device_changed(self, key: str):
         self.settings.preview_device = key
