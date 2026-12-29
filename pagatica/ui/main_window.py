@@ -436,6 +436,12 @@ class MainWindow(QMainWindow):
         self.italic_action = a(
             "Italic", lambda: self.format_text(F.toggle_emphasis, F.ITALIC), "Ctrl+I", "italic"
         )
+        self.underline_action = a(
+            "Underline",
+            lambda: self.format_text(F.toggle_emphasis, F.UNDERLINE),
+            "Ctrl+U",
+            "underline",
+        )
         self.heading_actions: list[QAction] = []
         for level, name in enumerate(["Body Text", "Heading 1", "Heading 2", "Heading 3"]):
             act = a(name, lambda _c=False, lv=level: self.format_text(F.set_heading, lv))
@@ -467,6 +473,7 @@ class MainWindow(QMainWindow):
         self.format_actions = [
             self.bold_action,
             self.italic_action,
+            self.underline_action,
             *self.heading_actions,
             self.quote_action,
             self.bullets_action,
@@ -504,7 +511,7 @@ class MainWindow(QMainWindow):
         edit.addAction(self.spelling_action)
 
         fmt = bar.addMenu("F&ormat")
-        fmt.addActions([self.bold_action, self.italic_action])
+        fmt.addActions([self.bold_action, self.italic_action, self.underline_action])
         fmt.addSeparator()
         fmt.addActions(self.heading_actions)
         fmt.addSeparator()
@@ -845,7 +852,7 @@ class MainWindow(QMainWindow):
         self.heading_button.setMinimumWidth(widest + 44)
         bar.addWidget(self.heading_button)
         bar.addSeparator()
-        bar.addActions([self.bold_action, self.italic_action])
+        bar.addActions([self.bold_action, self.italic_action, self.underline_action])
         bar.addSeparator()
         bar.addActions([self.quote_action, self.bullets_action, self.numbers_action])
         bar.addSeparator()

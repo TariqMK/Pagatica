@@ -189,8 +189,9 @@ def picture_lines(text: str) -> list[tuple[int, Picture]]:
 # A paragraph's line number, carried through to the preview in private-use characters. "+" means
 # the paragraph is one block on the page, so a picture can also be dropped just before it.
 MARK = re.compile("\ue000(\\d+)(\\+?)\ue001")
-# Blocks that can't take a mark: code, tables, notes, link addresses, HTML, rules, underlines.
-_UNMARKED = re.compile(r"^(?: {4}|\t| {0,3}(?:`{3}|~{3}|<|\[[^\]]+\]:))|\|")
+# Blocks that can't take a mark: code, tables, notes, link addresses, HTML (but underlined
+# text can), rules, the lines under headings.
+_UNMARKED = re.compile(r"^(?: {4}|\t| {0,3}(?:`{3}|~{3}|<(?!u>)|\[[^\]]+\]:))|\|")
 _RULE = re.compile(r"^[\s*_=#~-]+$")
 _MANY = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|>|:)")
 

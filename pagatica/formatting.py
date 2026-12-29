@@ -10,13 +10,16 @@ import re
 from dataclasses import dataclass
 from itertools import count
 
-BOLD, ITALIC = "bold", "italic"
+BOLD, ITALIC, UNDERLINE = "bold", "italic", "underline"
 SCENE_BREAK = "* * *"
+
+# Markdown has no mark for underline, so it is written as a tag.
+UNDERLINED = re.compile(r"<u>(.*?)</u>")
 
 _HEADING = re.compile(r"^(#{1,6})\s+")
 _QUOTE = re.compile(r"^>\s?")
 _LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+")
-# Block markup at the start of a line, kept outside bold and italic marks.
+# Block markup at the start of a line, kept outside bold, italic and underline marks.
 _PREFIX = re.compile(r"^\s*(?:#{1,6}\s+|>\s?|(?:[-+]|\d+[.)])\s+|\*\s+(?!\*))*")
 
 
@@ -54,11 +57,11 @@ def _replace_lines(text: str, start: int, end: int, fn) -> Edit:
     return Edit(result, a, a + len(block))
 
 
-# ---- Bold and italic ----------------------------------------------------------------------------
+# ---- Bold, italic and underline -----------------------------------------------------------------
 
 
 def toggle_emphasis(text: str, start: int, end: int, kind: str) -> Edit:
-    """Turns bold or italic on or off for the selection, or the word at the cursor."""
+    """Turns bold, italic or underline on or off for the selection, or the word at the cursor."""
     if "\n" not in text[start:end]:
         return _toggle_span(text, start, end, kind)
 
@@ -75,7 +78,20 @@ def toggle_emphasis(text: str, start: int, end: int, kind: str) -> Edit:
     return _replace_lines(text, start, end, each)
 
 
+def _remove_underline(text: str, start: int, end: int) -> Edit | None:
+    """Removes the underline the selection or cursor is in, if there is one."""
+    a, b = _line_span(text, start, end)
+    for m in UNDERLINED.finditer(text, a, b):
+        if m.start() <= start and end <= m.end():
+            shift, last = m.start(1) - m.start(), m.end(1)
+            start, end = (min(max(i, m.start(1)), last) - shift for i in (start, end))
+            return Edit(text[: m.start()] + m[1] + text[m.end() :], start, end)
+    return None
+
+
 def _toggle_span(text: str, start: int, end: int, kind: str) -> Edit:
+    if kind == UNDERLINE and (edit := _remove_underline(text, start, end)):
+        return edit
     if start == end:
         a, b = start, end
         while a > 0 and _is_word(text[a - 1]):
@@ -84,10 +100,9 @@ def _toggle_span(text: str, start: int, end: int, kind: str) -> Edit:
             b += 1
         if a == b:
             # Nothing to wrap: put the marks in and the cursor between them.
-            mark = "**" if kind == BOLD else "*"
-            return Edit(
-                text[:start] + mark * 2 + text[start:], start + len(mark), start + len(mark)
-            )
+            mark, close = {BOLD: ("**", "**"), ITALIC: ("*", "*"), UNDERLINE: ("<u>", "</u>")}[kind]
+            at = start + len(mark)
+            return Edit(text[:start] + mark + close + text[start:], at, at)
         start, end = a, b
     # Markdown wants the marks right against the words, not around spaces.
     while start < end and text[start].isspace():
@@ -96,6 +111,12 @@ def _toggle_span(text: str, start: int, end: int, kind: str) -> Edit:
         end -= 1
     if start == end:
         return Edit(text, start, end)
+    if kind == UNDERLINE:
+        core = UNDERLINED.sub(r"\1", text[start:end])  # One underline, not one inside another
+        at = start + len("<u>")
+        return Edit(f"{text[:start]}<u>{core}</u>{text[end:]}", at, at + len(core))
+    if text[:start].endswith("*<u>") and text.startswith("</u>*", end):
+        start, end = start - len("<u>"), end + len("</u>")  # The marks are outside the underline
     # Count marks already there, just outside the selection or just inside it.
     k = 0
     while (

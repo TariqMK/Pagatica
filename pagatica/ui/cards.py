@@ -301,6 +301,7 @@ def excerpt_of(text: str, limit: int = 260) -> str:
         if not line or line.startswith("#") or line.startswith("!["):
             continue
         line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)  # Links keep their words
+        line = re.sub(r"</?u>", "", line)
         out.append(line.lstrip(">-*0123456789. ").replace("*", "").replace("_", ""))
         if sum(len(x) for x in out) > limit:
             break

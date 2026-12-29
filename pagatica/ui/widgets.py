@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from .. import spelling
 from ..book import Book
+from ..formatting import UNDERLINED
 from ..pictures import CENTER, FULL, IMAGE_TYPES, LEFT, MARK, MAX_WIDTH, MIN_WIDTH, RIGHT
 from . import plain_cover, theme
 
@@ -233,6 +234,13 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             self._paint(text, m.start(), m.end(), fmt)
             self._paint(text, m.start(), m.start() + marker, muted)
             self._paint(text, m.end() - marker, m.end(), muted)
+        for m in UNDERLINED.finditer(text):
+            self._paint(text, m.start(), m.start(1), muted)
+            self._paint(text, m.end(1), m.end(), muted)
+            for i in range(_units(text[: m.start(1)]), _units(text[: m.end(1)])):
+                fmt = self.format(i)  # Keeps bold and italic as they are
+                fmt.setFontUnderline(True)
+                self.setFormat(i, 1, fmt)
         for m in self._link.finditer(text):
             self._paint(text, m.start(), m.end(), muted)
 

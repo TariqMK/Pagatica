@@ -80,6 +80,10 @@ def test_count_words_ignores_markup():
     assert count_words("# Title\n\n**Bold** and *it's* [a link](x.md)") == 6
 
 
+def test_count_words_ignores_underline_tags():
+    assert count_words("A <u>big **red**</u> bus") == 4
+
+
 def test_project_round_trip_keeps_relative_paths(tmp_path):
     (tmp_path / "pics").mkdir()
     cover = tmp_path / "pics" / "cover.jpg"

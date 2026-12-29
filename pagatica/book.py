@@ -86,7 +86,9 @@ def chapter_labels(book: Book) -> list[str]:
 
 
 _WORD = re.compile(r"[\w’']+", re.UNICODE)
-_MD_NOISE = re.compile(r"!\[(?:\\.|[^\]\\])*\]\([^)]*\)(?:\{[^}\n]*\})?|\]\([^)]*\)|[#*_`>|~-]+")
+_MD_NOISE = re.compile(
+    r"!\[(?:\\.|[^\]\\])*\]\([^)]*\)(?:\{[^}\n]*\})?|\]\([^)]*\)|</?u>|[#*_`>|~-]+"
+)
 
 
 def count_words(text: str) -> int:

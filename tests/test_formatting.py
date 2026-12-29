@@ -1,14 +1,17 @@
 """Tests for the formatting buttons' Markdown edits."""
 
 import markdown
+import pytest
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QMenu
 
 from pagatica.book import Book, Chapter
+from pagatica.convert import chapter_body
 from pagatica.formatting import (
     BOLD,
     ITALIC,
+    UNDERLINE,
     Footnote,
     footnote_at,
     heading_level,
@@ -23,6 +26,7 @@ from pagatica.formatting import (
     update_footnote,
 )
 from pagatica.ui import theme
+from pagatica.ui.cards import excerpt_of
 
 
 def test_bold_wraps_the_selection_and_toggles_off():
@@ -272,6 +276,63 @@ def test_format_buttons_edit_the_open_chapter(window):
     assert window.heading_button.text() == "Heading 1"
     window.editor.undo()
     assert window.book.chapters[0].text == "Hi 😀 **there**"
+
+
+@pytest.mark.parametrize(
+    "text, start, end, result",
+    [
+        ("say hello now", 6, 6, "say <u>hello</u> now"),  # The word at the cursor
+        ("say <u>hello</u> now", 9, 9, "say hello now"),
+        ("a <u>big red</u> bus", 9, 12, "a big red bus"),  # Part of an underline
+        ("<u>a</u> and <u>b</u>", 0, 21, "<u>a and b</u>"),
+        ("a <u></u>", 5, 5, "a "),
+        ("**word**", 2, 6, "**<u>word</u>**"),
+        ("# Title\n- one", 0, 13, "# <u>Title</u>\n- <u>one</u>"),
+    ],
+)
+def test_underline_turns_on_and_off(text, start, end, result):
+    assert toggle_emphasis(text, start, end, UNDERLINE).text == result
+
+
+def test_underline_with_nothing_to_wrap_puts_the_cursor_inside():
+    e = toggle_emphasis("end ", 4, 4, UNDERLINE)
+    assert (e.text, e.start, e.end) == ("end <u></u>", 7, 7)
+
+
+@pytest.mark.parametrize("first, second", [(BOLD, UNDERLINE), (UNDERLINE, BOLD)])
+def test_bold_and_underline_come_off_in_either_order(first, second):
+    e = toggle_emphasis("a word here", 2, 6, first)
+    both = toggle_emphasis(e.text, e.start, e.end, second)
+    assert "<strong>" in markdown.markdown(both.text) and "<u>" in both.text
+    for kinds in ((BOLD, UNDERLINE), (UNDERLINE, BOLD)):
+        e = both
+        for kind in kinds:
+            e = toggle_emphasis(e.text, e.start, e.end, kind)
+        assert e.text == "a word here" and e.text[e.start : e.end] == "word"
+
+
+def test_underline_button_shows_in_the_editor_and_the_book(window):
+    window.load_book(Book(chapters=[Chapter("One", "😀 **there**")]), None)
+    chapter = window.book.chapters[0]
+    window.select_chapter(chapter.id)
+    cur = window.editor.textCursor()
+    cur.setPosition(7)
+    window.editor.setTextCursor(cur)
+    window.underline_action.trigger()
+    assert chapter.text == "😀 **<u>there</u>**"
+    assert "<strong><u>there</u></strong>" in chapter_body(chapter).html
+    formats = window.editor.document().begin().layout().formats()
+    lined = [r for r in formats if r.format.fontUnderline()]
+    assert sum(r.length for r in lined) == len("there")
+    assert all(r.format.fontWeight() == QFont.Weight.DemiBold for r in lined)
+
+
+def test_a_chapter_card_leaves_out_underline_tags():
+    assert excerpt_of("<u>One</u> and **<u>two</u>**") == "One and two"
+
+
+def test_an_underlined_paragraph_keeps_its_place_in_the_preview():
+    assert "\ue0000+\ue001" in chapter_body(Chapter("One", "<u>All</u>"), preview=True).html
 
 
 def test_format_buttons_are_off_for_plain_text(window):

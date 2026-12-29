@@ -27,7 +27,7 @@ A section holds the chapters that follow it, such as the chapters of **Part One*
 
 ### Format without typing Markdown
 
-Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, headings, quotes, lists, scene breaks, links and footnotes. Pagatica writes the Markdown for you, so the file stays plain text.
+Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, underline, headings, quotes, lists, scene breaks, links and footnotes. Pagatica writes the Markdown for you, so the file stays plain text.
 
 ### See the chapter on a reader as you type
 
@@ -178,12 +178,13 @@ To change a profile, choose it, change the design, then select **Update**. To re
 
 ### Format your text
 
-Select the text, then select a button in the formatting bar or an item in the **Format** menu. With nothing selected, bold and italic apply to the word at the cursor. Select the same button again to remove the formatting.
+Select the text, then select a button in the formatting bar or an item in the **Format** menu. With nothing selected, bold, italic and underline apply to the word at the cursor. Select the same button again to remove the formatting.
 
 | Format | Windows and Linux | macOS |
 |---|---|---|
 | Bold | Ctrl+B | ⌘B |
 | Italic | Ctrl+I | ⌘I |
+| Underline | Ctrl+U | ⌘U |
 | Heading 1, 2 or 3 | Ctrl+Alt+1, 2 or 3 | ⌥⌘1, 2 or 3 |
 | Body text | Ctrl+Alt+0 | ⌥⌘0 |
 | Bulleted list | Ctrl+Shift+8 | ⇧⌘8 |
@@ -311,6 +312,7 @@ These pages have no chapter number. A book has one of each. If the page is alrea
 | `# The lamp room` at the top | The chapter title |
 | `## A heading` | A heading inside the chapter |
 | `*italic*` and `**bold**` | *italic* and **bold** |
+| `<u>underline</u>` | <u>underline</u> |
 | `* * *` on its own line | A scene break |
 | `![A lighthouse](pictures/lens.png)` | The picture, from a folder next to the chapter file |
 | `![A lighthouse](lens.png "Caption"){.picture .left width=40%}` | The picture on the left, at 40% of the text width, with a caption |
