@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QListWidget,
     QPushButton,
     QSlider,
     QStyle,
@@ -137,6 +138,70 @@ class ChapterCardDelegate(QStyledItemDelegate):
             p.setPen(QColor(c.paper))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "!")
         p.restore()
+
+
+class RemoveButton(QToolButton):
+    """The minus in the corner of the chapter card under the mouse. The other top corner shows
+    the missing-picture badge."""
+
+    remove_requested = Signal(int)  # The card's row
+    SIZE = 20
+
+    def __init__(self, cards: QListWidget):
+        super().__init__(cards.viewport())
+        self.cards, self.row = cards, -1
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # The Book menu does this from the keyboard
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.hide()
+        cards.viewport().installEventFilter(self)
+        cards.horizontalScrollBar().valueChanged.connect(self.hide)
+        cards.model().modelReset.connect(self.hide)
+        cards.model().rowsRemoved.connect(self.hide)
+        self.clicked.connect(self._clicked)
+
+    def _clicked(self):
+        self.hide()
+        self.remove_requested.emit(self.row)
+
+    def show_on(self, row: int) -> None:
+        item = self.cards.item(row)
+        if item is None:
+            self.hide()
+            return
+        self.row = row
+        name = f"Remove {item.text()}"
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+        self.move(self.cards.visualItemRect(item).topLeft())
+        self.show()
+        self.raise_()
+
+    def eventFilter(self, _viewport, event):
+        kind = event.type()
+        if kind == QEvent.Type.MouseMove and not event.buttons():
+            self.show_on(self.cards.indexAt(event.position().toPoint()).row())
+        elif kind in (QEvent.Type.Leave, QEvent.Type.MouseButtonPress):
+            self.hide()  # A press may start a drag, which would leave the button behind
+        return False
+
+    def paintEvent(self, _event):
+        c = theme.colors()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        over = self.underMouse() or self.isDown()
+        p.setPen(QColor(c.error) if over else theme.mix(c.hair, c.ink, 0.35))
+        p.setBrush(QColor(c.error if over else c.card))
+        p.drawEllipse(r)
+        pen = p.pen()
+        pen.setColor(QColor(c.paper if over else c.ink))
+        pen.setWidthF(1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        mid = r.center()
+        p.drawLine(QPointF(mid.x() - 4, mid.y()), QPointF(mid.x() + 4, mid.y()))
 
 
 class StripTile(QToolButton):

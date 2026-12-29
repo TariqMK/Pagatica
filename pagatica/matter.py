@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -72,22 +73,49 @@ def author_names(book: Book) -> str:
     return " and ".join(names) if len(names) < 3 else ", ".join(names)
 
 
-def new_page(kind: str, book: Book) -> Chapter:
+def _filled(kind: str, book: Book, year: str) -> str:
+    """A page's starting text, with the book's details in it."""
     page = PAGES[kind]
     values = {
         "title": book.title.strip(),
         "subtitle": book.subtitle.strip(),
         "author": author_names(book),
         "publisher": book.publisher.strip(),
-        "year": str(date.today().year),
+        "year": year,
     }
     blocks = []
     for block in page.text.split("\n\n"):
         needs = [k for k in ("title", "subtitle", "publisher") if f"{{{k}}}" in block]
         if all(values[k] for k in needs):
             blocks.append(block.format(**values).strip())
-    text = "\n\n".join(b for b in blocks if b)
-    return Chapter(title=page.name, text=text, kind=kind)
+    return "\n\n".join(b for b in blocks if b)
+
+
+def new_page(kind: str, book: Book) -> Chapter:
+    text = _filled(kind, book, str(date.today().year))
+    return Chapter(title=PAGES[kind].name, text=text, kind=kind)
+
+
+def follow_details(book: Book, before: Book | None = None) -> list[Chapter]:
+    """Updates the pages that show the book's details, and returns those that changed.
+
+    before: the book with its details as they were. A page that still has exactly the text made
+    from them follows the new ones. Any other text is the writer's own and stays. A blank title
+    page, from a page added before the details were known, is always filled in."""
+    changed = []
+    for ch in book.chapters:
+        page = page_of(ch)
+        if not page or "{" not in page.text:
+            continue
+        found = re.search(r"© (\d{4})", ch.text)
+        year = found[1] if found else str(date.today().year)  # Keeps the year the page was made
+        blank = ch.kind == "title" and not ch.text.strip()
+        if blank or (before and ch.text == _filled(ch.kind, before, year)):
+            text = _filled(ch.kind, book, year)
+            if text != ch.text:
+                ch.text = text
+                changed.append(ch)
+    return changed
 
 
 def place_for(chapters: list[Chapter], kind: str) -> int:

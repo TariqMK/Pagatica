@@ -93,6 +93,7 @@ from .cards import (
     FontCard,
     LengthBar,
     ReaderView,
+    RemoveButton,
     Segmented,
     StripTile,
     StyleCard,
@@ -330,7 +331,7 @@ class MainWindow(QMainWindow):
             "plus",
             "Add a chapter after the selected one",
         )
-        self.remove_action = a("Remove Chapter", self.remove_chapter, "Ctrl+Backspace")
+        self.remove_action = a("Remove Chapter", lambda: self.ask_remove(), "Ctrl+Backspace")
         self.up_action = a("Move Chapter Up", lambda: self.move_chapter(-1), "Ctrl+Alt+Left")
         self.down_action = a("Move Chapter Down", lambda: self.move_chapter(1), "Ctrl+Alt+Right")
         self.details_action = a("Book Details", self.show_details, "Ctrl+Shift+D")
@@ -577,6 +578,14 @@ class MainWindow(QMainWindow):
 
         self.statusBar().setSizeGripEnabled(False)
         self.statusBar().hide()
+        self.note_undo = QPushButton("Undo")
+        self.note_undo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.note_undo.clicked.connect(self.undo_stack.undo)
+        self.note_undo.hide()
+        self.statusBar().addPermanentWidget(self.note_undo)
+        self.note_timer = QTimer(self, singleShot=True, interval=8000)
+        self.note_timer.timeout.connect(self.end_note)
+        self.undo_stack.indexChanged.connect(self.end_undo_note)
 
     # ---- Write --------------------------------------------------------------------------------
 
@@ -619,6 +628,10 @@ class MainWindow(QMainWindow):
             lambda *_: QTimer.singleShot(0, self.on_rows_moved)
         )
         self.chapter_list.setAccessibleName("Chapters")
+        self.remove_button = RemoveButton(self.chapter_list)
+        self.remove_button.remove_requested.connect(
+            lambda row: self.ask_remove(self.chapter_list.item(row).data(CHAPTER_ID))
+        )
         self.chapter_list.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover, True)
         self.chapter_list.setMouseTracking(True)
         self.chapter_list.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
@@ -1458,11 +1471,25 @@ class MainWindow(QMainWindow):
             found.path.unlink(missing_ok=True)
         found.lock.unlock()
 
-    def say(self, message: str):
-        """A short note at the bottom of the window."""
+    def say(self, message: str, undo: bool = False):
+        """A short note at the bottom of the window, with an Undo button for the last change."""
         self.statusBar().show()
-        self.statusBar().showMessage(message, 8000)
-        QTimer.singleShot(8000, self.statusBar().hide)
+        self.statusBar().showMessage(message)
+        self.note_undo.setVisible(undo)
+        if hasattr(self, "_reveal_button"):  # From an export's note
+            self._reveal_button.hide()
+        self.note_timer.start()
+
+    def end_note(self):
+        self.note_timer.stop()
+        self.statusBar().clearMessage()
+        self.statusBar().hide()
+
+    def end_undo_note(self, *_):
+        """Another change or an undo came after the note, so its Undo button no longer fits it."""
+        if not self.note_undo.isHidden():
+            self.note_undo.hide()
+            self.end_note()
 
     def update_title(self):
         self.setWindowTitle(f"{self.book.display_title()}[*]")
@@ -1490,6 +1517,11 @@ class MainWindow(QMainWindow):
         self.update_title()
         self._opening = False
         self.set_dirty(False)
+        filled = matter.follow_details(book)
+        if filled:
+            self._pages_changed(filled)
+            self.set_dirty()
+            self.say("The title page was blank. Pagatica filled it in from the book details.")
         self.spell.refresh()
         if self.stage == "check":
             self.run_check()
@@ -1569,6 +1601,10 @@ class MainWindow(QMainWindow):
         has = self.current_id is not None
         idx = self.current_index()
         self.remove_action.setEnabled(has)
+        ch = self.chapter(self.current_id)
+        self.remove_action.setText(f"Remove {self._noun(ch) if ch else 'Chapter'}")
+        self.up_action.setText(f"Move {self._noun(ch) if ch else 'Chapter'} Up")
+        self.down_action.setText(f"Move {self._noun(ch) if ch else 'Chapter'} Down")
         self.refresh_format_actions()
         self.up_action.setEnabled(has and idx > 0)
         self.down_action.setEnabled(has and 0 <= idx < len(self.book.chapters) - 1)
@@ -1949,17 +1985,28 @@ class MainWindow(QMainWindow):
         if self._loading:
             return
         b = self.book
+        before = replace(b, chapters=[])
         b.title = self.title_edit.text()
         b.subtitle = self.subtitle_edit.text()
         b.author = self.author_edit.text()
         b.language = language_code(self.language_combo.currentText()) or "en"
         b.publisher = self.publisher_edit.text()
         b.description = self.description_edit.toPlainText()
+        self._pages_changed(matter.follow_details(b, before))
         self.refresh_cover()
         self.update_title()
         self.set_dirty()
         self.preview_timer.start()
         self.spell.timer.start()
+
+    def _pages_changed(self, pages: list[Chapter]):
+        """Shows pages whose text Pagatica has just made again from the book's details."""
+        if not pages:
+            return
+        if any(ch.id == self.current_id for ch in pages):
+            self.open_chapter(self.current_id)
+        self.refresh_cards()
+        self.refresh_counts()
 
     def _excerpt(self, ch: Chapter) -> str:
         if matter.is_automatic(ch):
@@ -2388,20 +2435,40 @@ class MainWindow(QMainWindow):
         log.info("Added a page: %s", kind)
         self.editor.setFocus()
 
-    def remove_chapter(self):
-        idx = self.current_index()
-        if idx < 0:
+    def _noun(self, ch: Chapter) -> str:
+        return "Page" if matter.page_of(ch) else "Chapter"
+
+    def ask_remove(self, chapter_id: str | None = None):
+        """Removes a chapter or page after a question. Without an id, the open one."""
+        ch = self.chapter(chapter_id or self.current_id)
+        if not ch:
+            return
+        noun, words = self._noun(ch), ch.word_count()
+        box = QMessageBox(self)
+        box.setWindowTitle(f"Remove {noun}")
+        box.setText(f"Remove “{ch.title.strip() or 'Untitled chapter'}” from the book?")
+        about = f"It has {words:,} word{'s' if words != 1 else ''}. " if words else ""
+        box.setInformativeText(f"{about}You can undo this until you close the book.")
+        yes = box.addButton(f"Remove {noun}", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        if box.clickedButton() is yes:
+            self.remove_chapter(ch.id)
+
+    def remove_chapter(self, chapter_id: str | None = None):
+        ch = self.chapter(chapter_id or self.current_id)
+        if not ch:
             return
         chapters = list(self.book.chapters)
-        removed = chapters.pop(idx)
-        select = chapters[min(idx, len(chapters) - 1)].id if chapters else None
-        self.push_chapters("Remove Chapter", chapters, select)
+        idx = chapters.index(ch)
+        chapters.pop(idx)
+        if ch.id != self.current_id:
+            select = self.current_id
+        else:
+            select = chapters[min(idx, len(chapters) - 1)].id if chapters else None
+        self.push_chapters(f"Remove {self._noun(ch)}", chapters, select)
         log.info("Removed a chapter (%d left)", len(chapters))
-        self.statusBar().show()
-        self.statusBar().showMessage(
-            f"Removed “{removed.title}”. Choose Edit > Undo Remove Chapter to bring it back.", 8000
-        )
-        QTimer.singleShot(8000, self.statusBar().hide)
+        self.say(f"Removed “{ch.title.strip() or 'Untitled chapter'}”.", undo=True)
 
     def move_chapter(self, step: int):
         idx = self.current_index()
@@ -2410,7 +2477,7 @@ class MainWindow(QMainWindow):
             return
         chapters = list(self.book.chapters)
         chapters.insert(target, chapters.pop(idx))
-        self.push_chapters("Move Chapter", chapters, self.current_id)
+        self.push_chapters(f"Move {self._noun(chapters[target])}", chapters, self.current_id)
 
     def on_rows_moved(self):
         order = [
@@ -2750,7 +2817,8 @@ class MainWindow(QMainWindow):
             button = QPushButton("Edit Details")
             button.clicked.connect(self.show_details)
         elif area == "chapter":
-            button = QPushButton("Go to Chapter")
+            ch = self._chapter_for(issue.where)
+            button = QPushButton(f"Go to {self._noun(ch) if ch else 'Chapter'}")
             button.clicked.connect(lambda _c=False, w=issue.where: self.go_to_chapter(w))
         else:
             button = None
@@ -2917,6 +2985,8 @@ class MainWindow(QMainWindow):
         )
         bar = self.statusBar()
         bar.show()
+        self.note_timer.stop()
+        self.note_undo.hide()
         bar.showMessage(message)
         if not hasattr(self, "_reveal_button"):
             self._reveal_button = QPushButton(f"Show in {file_manager_name()}")

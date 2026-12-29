@@ -253,7 +253,10 @@ These pages have no chapter number. A book has one of each. If the page is alrea
 **Contents** lists each chapter by its title, and the added pages that show a heading, such as **Foreword**. It leaves out the title page, the copyright, the dedication and the epigraph. It has no page numbers, because an EPUB has no fixed pages. To open a chapter, select it in the list on the reader.
 
 > [!NOTE]
-> Enter the book details first. A page takes the title, the subtitle, the author and the publisher when you add it, and does not change with them later. Only **Contents** updates itself.
+> The title page, the copyright page and **About the Author** follow the book details until you change their text. After that, Pagatica leaves them as you wrote them.
+
+> [!NOTE]
+> A page without text is still exported. **Check** shows a warning for each one.
 
 ### Write in Markdown
 
@@ -291,6 +294,13 @@ While a book has unsaved changes, Pagatica updates a recovery copy about every 1
 
 > [!WARNING]
 > The recovery copy is not a backup. Save your book, and keep a separate copy of it.
+
+### Remove a chapter or a page
+
+1. Move the mouse over its card in the strip and select the minus button. You can also right-click the card and select **Remove Chapter** or **Remove Page**.
+2. Confirm in the message.
+
+To bring it back, select **Undo** in the note at the bottom of the window.
 
 ### Undo a change to the chapter list
 

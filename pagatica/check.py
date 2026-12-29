@@ -145,8 +145,15 @@ def check_book(book: Book) -> list[Issue]:
             if not matter.contents_entries(book):
                 add(Issue(WARNING, "This page has no chapters to list.", where))
         elif not ch.text.strip():
-            add(Issue(WARNING, "This chapter is empty.", where))
-        if ch.kind == "title" and book.title.strip() and book.title.strip() not in ch.text:
+            page = matter.page_of(ch)
+            if not page:
+                message = "This chapter is empty."
+            elif page.heading and ch.title.strip():
+                message = "This page has a heading but no text."
+            else:
+                message = "This page is empty. Readers will see a blank page."
+            add(Issue(WARNING, message, where))
+        elif ch.kind == "title" and book.title.strip() and book.title.strip() not in ch.text:
             add(Issue(WARNING, "The title page doesn't show the book's title.", where))
         key = ch.title.strip().lower()
         if key and key in seen:
