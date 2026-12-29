@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from .. import spelling
 from ..book import Book
-from ..formatting import ALIGN_LINE, UNDERLINED
+from ..formatting import ALIGN_LINE, NOTE_START, UNDERLINED
 from ..pictures import CENTER, FULL, IMAGE_TYPES, LEFT, MARK, MAX_WIDTH, MIN_WIDTH, RIGHT
 from . import plain_cover, theme
 
@@ -177,8 +177,12 @@ class FormatBar(QToolBar):
         return done
 
 
+# What the highlighter keeps about each line, added together.
+FENCED, NOTE, GAP = 1, 2, 4  # In a code block, in a footnote's note, a blank line after a note
+
+
 class MarkdownHighlighter(QSyntaxHighlighter):
-    """Quiet Markdown hints: headings weigh more, markup characters fade back."""
+    """Quiet Markdown hints: headings weigh more, markup characters and footnotes fade back."""
 
     _heading = re.compile(r"^(#{1,6})\s.*$")
     _emphasis = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(\*|_)(?=\S)(.+?)(?<=\S)\3")
@@ -194,17 +198,39 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     def highlightBlock(self, text: str):
         fenced = False
         if self.enabled:
-            inside = self.previousBlockState() == 1
+            before = max(self.previousBlockState(), 0)
+            inside = bool(before & FENCED)
             fence = text.lstrip().startswith(("```", "~~~"))
-            self.setCurrentBlockState(int(inside != fence))
+            note = self._note_state(text, before, inside)
+            self.setCurrentBlockState(int(inside != fence) | note)
             fenced = inside or fence
             self._markup(text)
+            if note & NOTE:
+                self._fade(text)
             if not fenced:
                 self._footnotes(text)
         else:
             self.setCurrentBlockState(0)
         if self.right and text and not fenced:
             self._spelling(text)
+
+    @staticmethod
+    def _note_state(text: str, before: int, fenced: bool) -> int:
+        """If the line belongs to a note, by the same rules as formatting._definitions."""
+        if not text.strip():
+            return GAP if before & (NOTE | GAP) else 0
+        if not fenced and NOTE_START.match(text):
+            return NOTE
+        indented = text.startswith(("    ", "\t"))
+        return NOTE if before & NOTE or (before & GAP and indented) else 0
+
+    def _fade(self, text: str):
+        """Makes a note's words quieter than the chapter's. Keeps bold, italic and markup."""
+        for i in range(_units(text)):
+            fmt = self.format(i)
+            if not fmt.hasProperty(QTextFormat.Property.ForegroundBrush):
+                fmt.setForeground(theme.secondary_text())
+                self.setFormat(i, 1, fmt)
 
     def _spelling(self, text: str):
         spans = spelling.mistakes(text, self.right, self.enabled)
@@ -305,6 +331,40 @@ class ChapterEditor(QPlainTextEdit):
         self.document().setDocumentMargin(4)
         self.takes_pictures = True  # Off for plain text chapters
         self.set_automatic(False)
+        # A line can come or go without a change to the text beside it.
+        self.textChanged.connect(self.viewport().update)
+
+    def note_lines(self) -> list[float]:
+        """The heights in view where the chapter's text and its footnotes meet."""
+        found = []
+        block = self.firstVisibleBlock()
+        above = block.previous()
+        while above.isValid() and not above.text().strip():
+            above = above.previous()
+        offset, bottom = self.contentOffset(), self.viewport().height()
+        while block.isValid():
+            rect = self.blockBoundingGeometry(block).translated(offset)
+            if block.text().strip():
+                notes = [max(b.userState(), 0) & NOTE for b in (above, block) if b.isValid()]
+                if len(notes) == 2 and notes[0] != notes[1]:
+                    end = self.blockBoundingGeometry(above).translated(offset).bottom()
+                    found.append((end + rect.top()) / 2)
+                above = block
+            if rect.top() > bottom:
+                break
+            block = block.next()
+        return found
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        lines = self.note_lines()
+        if lines:
+            p = QPainter(self.viewport())
+            p.setPen(QPen(QColor(theme.colors().line), 1))
+            margin = self.document().documentMargin()
+            for y in lines:
+                y = int(y) + 0.5  # On the middle of a pixel, so the line stays sharp
+                p.drawLine(QPointF(margin, y), QPointF(self.viewport().width() - margin, y))
 
     def set_automatic(self, on: bool) -> None:
         """An automatic page has no text to edit, so the editor says where it comes from."""

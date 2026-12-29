@@ -227,7 +227,7 @@ To go back to the alignment of the book, select the same button again.
 2. Select the footnote button (**x²**) in the formatting bar, or **Format > Footnote…**.
 3. Type the note, then select **Insert**. Press Return to start a new paragraph in the note.
 
-Pagatica puts a mark such as `[^1]` in the text and the note at the end of the chapter.
+Pagatica puts a mark such as `[^1]` in the text and the note at the end of the chapter. In the editor, a thin line separates the notes from the chapter text, and the notes are grey. This is only a guide. It does not change the text or the book.
 
 To change or remove a footnote:
 

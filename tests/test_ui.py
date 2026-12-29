@@ -422,3 +422,91 @@ def test_the_button_for_hidden_formatting_has_room_for_its_arrow(window, qapp):
         window.resize(1400, 800)
         qapp.processEvents()
         assert not more.isVisible()
+
+
+NOTES = (
+    "The lamp[^1] was lit.\n\nShe left[^2].\n\n[^1]: A **bold** note 🙂 here.\nIts second line.\n\n"
+    "    Its second paragraph.\n\n[^2]: Another note."
+)
+
+
+def note_blocks(window):
+    """The lines of the chapter that the editor shows as part of a note."""
+    from pagatica.ui.widgets import NOTE
+
+    doc = window.editor.document()
+    blocks = [doc.findBlockByNumber(i) for i in range(doc.blockCount())]
+    return [b.text() for b in blocks if b.userState() & NOTE]
+
+
+def test_the_editor_sets_footnotes_apart_from_the_text(window, qapp):
+    from pagatica import formatting
+    from pagatica.ui import theme
+
+    window.load_book(Book(chapters=[Chapter("One", NOTES)]), None)
+    window.resize(1200, 800)
+    window.show()
+    qapp.processEvents()
+    editor = window.editor
+    in_notes = [
+        ln for *_, a, b, _n in formatting._definitions(NOTES) for ln in NOTES[a:b].split("\n")
+    ]
+    assert note_blocks(window) == [ln for ln in in_notes if ln]
+
+    # One line, in the gap between the last paragraph and the first note
+    doc = editor.document()
+    [y] = editor.note_lines()
+    top, bottom = (
+        editor.blockBoundingGeometry(doc.findBlockByNumber(n)).translated(editor.contentOffset())
+        for n in (2, 4)
+    )
+    assert top.bottom() < y < bottom.top()
+
+    def colours(number):
+        return {
+            f.format.foreground().color().name()
+            for f in doc.findBlockByNumber(number).layout().formats()
+        }
+
+    assert theme.secondary_text().name() in colours(5)
+    assert theme.secondary_text().name() not in colours(0)
+    assert window.book.chapters[0].text == NOTES  # Only a guide: the text stays as it is
+    assert not window.isWindowModified()
+
+
+def test_the_footnote_line_follows_the_text(window, qapp):
+    window.load_book(Book(chapters=[Chapter("One", NOTES)]), None)
+    window.resize(1200, 800)
+    window.show()
+    editor = window.editor
+    for text, lines in (
+        ("Text[^1].\n\n[^1]: Note.\n\nMore text.", 2),  # A note in the middle
+        ("[^1]: Only a note.", 0),
+        ("No notes here.\n\n    code", 0),
+        ("```\n[^1]: Not a note.\n```\n\nText.", 0),
+        ("Text[^1].\n[^1]: No gap above.", 1),
+    ):
+        editor.setPlainText(text)
+        qapp.processEvents()
+        assert len(editor.note_lines()) == lines, text
+    window.highlighter.enabled = False  # As in a plain text chapter
+    window.highlighter.rehighlight()
+    assert editor.note_lines() == []
+
+
+def test_the_footnote_line_scrolls_with_the_text(window, qapp):
+    text = "Line.\n\n" * 40 + "[^1]: A note.\n\n" + "[^2]: Another.\n\n" * 60
+    window.load_book(Book(chapters=[Chapter("One", text)]), None)
+    window.resize(1200, 800)
+    window.show()
+    qapp.processEvents()
+    editor = window.editor
+    first = editor.document().findBlockByNumber(80)
+    seen = set()
+    for value in range(editor.verticalScrollBar().maximum() + 1):
+        editor.verticalScrollBar().setValue(value)
+        top = editor.blockBoundingGeometry(first).translated(editor.contentOffset()).top()
+        if 0 < top < editor.viewport().height():
+            [y] = editor.note_lines()
+            seen.add(round(top - y))
+    assert len(seen) == 1

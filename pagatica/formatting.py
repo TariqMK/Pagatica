@@ -400,7 +400,7 @@ def insert_link(text: str, start: int, end: int, url: str) -> Edit:
 # ---- Footnotes ----------------------------------------------------------------------------------
 
 _MARK = re.compile(r"\[\^([^\]\n]+)\]")
-_DEFINITION = re.compile(r"^ {0,3}\[\^([^\]\n]+)\]:[ \t]*")
+NOTE_START = re.compile(r"^ {0,3}\[\^([^\]\n]+)\]:[ \t]*")
 # Lines that Markdown reads by their start, so a line break before them matters.
 _STRUCTURE = re.compile(r"\s|>|\||(?:[-*+]|#{1,6}|\d+[.)])\s")
 
@@ -421,7 +421,7 @@ def _definitions(text: str) -> list[tuple[str, int, int, str]]:
         starts.append(starts[-1] + len(line))
     i = 0
     while i < len(lines):
-        m = _DEFINITION.match(lines[i])
+        m = NOTE_START.match(lines[i])
         if not m:
             i += 1
             continue
@@ -432,7 +432,7 @@ def _definitions(text: str) -> list[tuple[str, int, int, str]]:
             if not line.strip():
                 gap = True
                 body.append("")
-            elif _DEFINITION.match(line) or (gap and not line.startswith(("    ", "\t"))):
+            elif NOTE_START.match(line) or (gap and not line.startswith(("    ", "\t"))):
                 break
             else:
                 gap = False
