@@ -134,16 +134,20 @@ def check_book(book: Book) -> list[Issue]:
     for i, ch in enumerate(book.chapters):
         where = labels[i]
         if not ch.title.strip():
+            noun = "section" if matter.is_section(ch) else "chapter"
             add(
                 Issue(
                     WARNING,
-                    f"This chapter has no title. The contents list will show “{where}”.",
+                    f"This {noun} has no title. The contents list will show “{where}”.",
                     where,
                 )
             )
         if matter.is_automatic(ch):
             if not matter.contents_entries(book):
                 add(Issue(WARNING, "This page has no chapters to list.", where))
+        elif matter.is_section(ch):  # Its own text is optional
+            if matter.section_end(book.chapters, i) == i + 1:
+                add(Issue(WARNING, "This section has no chapters.", where))
         elif not ch.text.strip():
             page = matter.page_of(ch)
             if not page:

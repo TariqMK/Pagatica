@@ -19,6 +19,8 @@ MARKDOWN = "markdown"
 TEXT = "text"
 FORMATS = (MARKDOWN, TEXT)
 
+SECTION = "section"  # The kind of a Chapter that opens a section and holds the ones after it
+
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkd"}
 TEXT_SUFFIXES = {".txt", ".text"}
 IMPORT_SUFFIXES = MARKDOWN_SUFFIXES | TEXT_SUFFIXES
@@ -39,7 +41,8 @@ class Chapter:
     format: str = MARKDOWN
     # Folder that relative image paths in the text are resolved against.
     base_dir: Path | None = None
-    kind: str = ""  # A page of front or back matter (matter.PAGES), or empty for a chapter
+    # A page of front or back matter (matter.PAGES), SECTION, or empty for a chapter.
+    kind: str = ""
     # Original file name, used to turn links between imported files into links between chapters.
     source_name: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -71,11 +74,14 @@ class Book:
 
 
 def chapter_labels(book: Book) -> list[str]:
-    """Each chapter's title, or "Chapter 3" for one without. Front and back matter don't count."""
-    labels, n = [], 0
+    """Each chapter's title, or "Chapter 3" for one without. Front and back matter don't count,
+    and sections have their own numbers."""
+    labels, n, sections = [], 0, 0
     for ch in book.chapters:
         n += not ch.kind
-        labels.append(ch.title.strip() or f"Chapter {n}")
+        sections += ch.kind == SECTION
+        name = f"Section {sections}" if ch.kind == SECTION else f"Chapter {n}"
+        labels.append(ch.title.strip() or name)
     return labels
 
 

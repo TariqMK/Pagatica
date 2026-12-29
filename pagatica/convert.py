@@ -317,13 +317,28 @@ def _text_to_html(text: str) -> str:
     return "\n".join(parts)
 
 
-def _contents_page(chapter: Chapter, entries: list[tuple[str, str]], preview: bool) -> str:
+def nested_items(links: list[str], inside: list[bool], tag: str) -> str:
+    """List items for these links. The links inside a section go in a list of their own."""
+    items = []
+    for link, within in matter.grouped(links, inside):
+        inner = "\n".join(f"<li>{a}</li>" for a in within)
+        items.append(
+            f"<li>{link}\n<{tag}>\n{inner}\n</{tag}>\n</li>" if inner else f"<li>{link}</li>"
+        )
+    return "\n".join(items)
+
+
+def _contents_page(chapter: Chapter, entries: list[tuple[str, str, bool]], preview: bool) -> str:
     title = chapter.title.strip()
     head = f'<h1 class="chapter-title">{_escape(title)}</h1>\n' if title else ""
-    links = [f'<a href="{_escape_attr(at)}">{_escape(name)}</a>' for at, name in entries]
+    links = [f'<a href="{_escape_attr(at)}">{_escape(name)}</a>' for at, name, _in in entries]
+    inside = [within for _at, _name, within in entries]
     if preview:  # Qt always draws a bullet beside a list item
-        return head + "\n".join(f'<p class="contents">{a}</p>' for a in links)
-    items = "\n".join(f"<li>{a}</li>" for a in links)
+        return head + "\n".join(
+            f'<p class="contents{" inside" if within else ""}">{a}</p>'
+            for a, within in zip(links, inside, strict=True)
+        )
+    items = nested_items(links, inside, "ul")
     return head + (f'<ul class="contents">\n{items}\n</ul>' if items else "")
 
 
@@ -334,7 +349,7 @@ def chapter_body(
     link_map: dict[str, str] | None = None,
     preview: bool = False,
     preview_width: int = 400,
-    contents: list[tuple[str, str]] | None = None,
+    contents: list[tuple[str, str, bool]] | None = None,
 ) -> Converted:
     """The chapter as an XHTML body fragment, with its title as a heading.
 
@@ -342,7 +357,7 @@ def chapter_body(
     point at the files on disk instead, sized for a page preview_width pixels wide, and
     paragraphs carry pictures.MARK.
     link_map: source file name -> chapter file in the EPUB.
-    contents: (address, name) of each entry, for a page that lists the chapters.
+    contents: (address, name, inside a section) of each entry, for a page that lists the chapters.
     """
     if matter.is_automatic(chapter):
         return Converted(_contents_page(chapter, contents or [], preview), [])
@@ -427,4 +442,6 @@ def chapter_body(
         body = body.replace("</p>", '</p><p class="first">&nbsp;</p>')
     if title and not (page and not page.heading) and not re.match(r"<h1[\s>]", body):
         body = f'<h1 class="chapter-title">{_escape(title)}</h1>\n{body}'
+    if preview and matter.is_section(chapter):
+        body = "<p>&#160;</p>" * 3 + re.sub("<h1", '<h1 style="text-align: center"', body, count=1)
     return Converted(body, notes)

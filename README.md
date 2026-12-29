@@ -8,7 +8,7 @@ Website: [tariqmk.github.io/Pagatica](https://tariqmk.github.io/Pagatica/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/write-dark.png">
-  <img src="assets/screenshots/write-light.png" alt="Pagatica's Write stage with a sample book open: the chapters as small pages along the top, the chapter text in the editor and the same chapter on an e-reader beside it" width="840">
+  <img src="assets/screenshots/write-light.png" alt="Pagatica's Write stage with a sample book open: the chapters as small pages along the top, four of them in a section, the chapter text in the editor and the same chapter on an e-reader beside it" width="840">
 </picture>
 
 ## What it does
@@ -19,7 +19,11 @@ The window has four stages: **Write**, **Design**, **Check** and **Publish**. Se
 
 ### Write or import each chapter
 
-Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it. **New chapter**, **Add page** and **Import files** follow the last chapter.
+Import Markdown (`.md`) or text (`.txt`) files, or type a chapter in the app. Each file becomes one chapter, in file-name order. The chapters show as small pages along the top of **Write**, with their opening lines. Drag a chapter to move it. **New chapter**, **Section or page** and **Import files** follow the last chapter.
+
+### Group chapters into sections
+
+A section holds the chapters that follow it, such as the chapters of **Part One**. It has its own page in the book, with its title in the middle. The contents list in the reading app shows each section with its chapters under it. Drag a section past another one, and its chapters move with it.
 
 ### Format without typing Markdown
 
@@ -37,9 +41,9 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 
 ### Add the pages around the chapters
 
-**Add page** makes a title page, a copyright page, a contents page, a dedication and seven other pages. Pagatica fills in the title, the subtitle, the author and the publisher from the book details, and puts each page in its usual place.
+**Section or page** also makes a title page, a copyright page, a contents page, a dedication and seven other pages. Pagatica fills in the title, the subtitle, the author and the publisher from the book details, and puts each page in its usual place.
 
-The **Contents** page lists your chapters as links and follows every change you make to them. Every book also has a contents list in the reading app's own menu, with or without this page.
+The **Contents** page lists your sections and chapters as links and follows every change you make to them. Every book also has a contents list in the reading app's own menu, with or without this page.
 
 ### Design the book
 
@@ -240,9 +244,28 @@ To turn it off, select **Edit > Check Spelling While Typing**.
 > [!NOTE]
 > Chinese, Finnish, Japanese and Urdu have no dictionary. The bar under the text says so when a book has no dictionary for its language.
 
+### Group chapters into sections
+
+To start a section at a chapter you already have:
+
+1. Select the chapter that comes first in the section.
+2. Select **Section or page** after the last chapter, then **Start Section Here**. The same item is in the **Book** menu, and in the menu when you right-click the chapter.
+3. Type the title of the section. Text under the title is optional.
+
+To add a section after the selected chapter, select **Section or page > New Section**, or press Ctrl+Alt+N (⌥⌘N on macOS). New chapters then go in it.
+
+A section holds every chapter after it, up to the next section or the pages after the chapters, such as **Acknowledgements**. A band behind the cards shows which chapters are in it.
+
+- To move a section with its chapters, drag it past another section.
+- To change where a section starts, drag it among its own chapters or the chapters just before it.
+- To remove a section, select it, then select **Book > Remove Section**. Its chapters stay in the book.
+
+> [!NOTE]
+> A section cannot hold another section.
+
 ### Add a title page and other pages
 
-1. Select **Add page** after the last chapter, or **Book > Add Page**.
+1. Select **Section or page** after the last chapter, or **Book > Add Page**.
 2. Select a page:
    - Before the chapters: **Title Page**, **Copyright**, **Dedication**, **Epigraph**, **Contents**, **Foreword** or **Introduction**.
    - After the chapters: **Afterword**, **Acknowledgements**, **About the Author** or **Also by the Author**.
@@ -250,7 +273,7 @@ To turn it off, select **Edit > Check Spelling While Typing**.
 
 These pages have no chapter number. A book has one of each. If the page is already there, Pagatica opens it.
 
-**Contents** lists each chapter by its title, and the added pages that show a heading, such as **Foreword**. It leaves out the title page, the copyright, the dedication and the epigraph. It has no page numbers, because an EPUB has no fixed pages. To open a chapter, select it in the list on the reader.
+**Contents** lists each section and chapter by its title, with chapters set in under their section. It also lists the added pages that show a heading, such as **Foreword**. It leaves out the title page, the copyright, the dedication and the epigraph. It has no page numbers, because an EPUB has no fixed pages. To open a chapter, select it in the list on the reader.
 
 > [!NOTE]
 > The title page, the copyright page and **About the Author** follow the book details until you change their text. After that, Pagatica leaves them as you wrote them.

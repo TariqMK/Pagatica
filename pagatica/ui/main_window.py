@@ -55,6 +55,7 @@ from ..book import (
     IMPORT_SUFFIXES,
     MARKDOWN,
     PROJECT_SUFFIX,
+    SECTION,
     TEXT,
     Book,
     Chapter,
@@ -87,8 +88,13 @@ from ..styles import (
 from . import theme
 from .cards import (
     CHAPTER_EXCERPT,
+    CHAPTER_GROUP,
     CHAPTER_MISSING,
     CHAPTER_NUMBER,
+    GROUP_ALONE,
+    GROUP_END,
+    GROUP_INSIDE,
+    GROUP_START,
     ChapterCardDelegate,
     FontCard,
     LengthBar,
@@ -185,6 +191,11 @@ def reading_time(words: int) -> str:
         return "no reading time"
     minutes = max(1, round(words / WORDS_PER_MINUTE))
     return f"about {minutes} min"
+
+
+def _name(ch: Chapter) -> str:
+    kind = "section" if matter.is_section(ch) else "chapter"
+    return ch.title.strip() or f"Untitled {kind}"
 
 
 def count_pictures(book: Book) -> int:
@@ -331,6 +342,15 @@ class MainWindow(QMainWindow):
             "plus",
             "Add a chapter after the selected one",
         )
+        self.section_action = a(
+            "New Section",
+            self.add_section,
+            "Ctrl+Alt+N",
+            "list",
+            "Add a section after the selected chapter. It holds the chapters that follow it",
+        )
+        self.section_here_action = a("Start Section Here", self.start_section_here)
+        self.section_here_action.setToolTip("Put this chapter and those after it in a new section")
         self.remove_action = a("Remove Chapter", lambda: self.ask_remove(), "Ctrl+Backspace")
         self.up_action = a("Move Chapter Up", lambda: self.move_chapter(-1), "Ctrl+Alt+Left")
         self.down_action = a("Move Chapter Down", lambda: self.move_chapter(1), "Ctrl+Alt+Right")
@@ -483,9 +503,13 @@ class MainWindow(QMainWindow):
 
         book = bar.addMenu("&Book")
         book.addActions([self.details_action, self.add_action])
+        book.addActions([self.section_action, self.section_here_action])
         self.page_menu = book.addMenu("Add Page")
         self._fill_page_menu(self.page_menu)
-        self.page_tile.setMenu(self.page_menu)
+        self.tile_menu = QMenu(self)
+        self.tile_menu.addActions([self.section_action, self.section_here_action])
+        self._fill_page_menu(self.tile_menu)
+        self.page_tile.setMenu(self.tile_menu)
         book.addAction(self.remove_action)
         book.addSeparator()
         book.addActions([self.up_action, self.down_action])
@@ -654,9 +678,11 @@ class MainWindow(QMainWindow):
             tile.setAccessibleName(action.text().rstrip("…"))
             tile.clicked.connect(action.trigger)
             tiles.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.page_tile = StripTile("Add\npage")
-        self.page_tile.setToolTip("Add a title page, a dedication or another page")
-        self.page_tile.setAccessibleName("Add Page")
+        self.page_tile = StripTile("Section\nor page")
+        self.page_tile.setToolTip(
+            "Add a section to hold chapters, a title page, a dedication or another page"
+        )
+        self.page_tile.setAccessibleName("Add Section or Page")
         self.page_tile.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         tiles.insertWidget(1, self.page_tile, 0, Qt.AlignmentFlag.AlignVCenter)
         s.addWidget(self.strip_tiles)
@@ -1381,6 +1407,7 @@ class MainWindow(QMainWindow):
         for action in (
             *[act for act in self.format_actions if act.data()],
             self.add_action,
+            self.section_action,
             self.import_action,
             self.check_action,
             self.preview_action,
@@ -1536,11 +1563,11 @@ class MainWindow(QMainWindow):
         lst.blockSignals(True)
         lst.clear()
         for ch in self.book.chapters:
-            item = QListWidgetItem(ch.title or "Untitled chapter")
+            item = QListWidgetItem(_name(ch))
             item.setData(CHAPTER_ID, ch.id)
             item.setData(CHAPTER_WORDS, ch.word_count())
             item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
-            item.setToolTip(f"{ch.title or 'Untitled chapter'} · {ch.word_count():,} words")
+            item.setToolTip(f"{_name(ch)} · {ch.word_count():,} words")
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             lst.addItem(item)
         lst.blockSignals(False)
@@ -1569,11 +1596,17 @@ class MainWindow(QMainWindow):
         self.current_id = chapter_id
         self._loading = True
         self.chapter_title.setText(ch.title)
+        self.chapter_title.setPlaceholderText(f"{self._noun(ch)} title")
         if self.editor.toPlainText() != ch.text or self.editor.property("chapter") != ch.id:
             self.editor.setPlainText(ch.text)
             self.editor.setProperty("chapter", ch.id)
         automatic = matter.is_automatic(ch)
         self.editor.set_automatic(automatic)
+        if matter.is_section(ch):
+            self.editor.setPlaceholderText(
+                "A section needs no text. Anything you write here goes under its title. "
+                "The chapters after it, up to the next section, are in it."
+            )
         self.format_combo.setCurrentIndex(0 if ch.format == MARKDOWN else 1)
         self.format_combo.setVisible(not automatic)
         self.highlighter.enabled = ch.format == MARKDOWN
@@ -1606,8 +1639,9 @@ class MainWindow(QMainWindow):
         self.up_action.setText(f"Move {self._noun(ch) if ch else 'Chapter'} Up")
         self.down_action.setText(f"Move {self._noun(ch) if ch else 'Chapter'} Down")
         self.refresh_format_actions()
-        self.up_action.setEnabled(has and idx > 0)
-        self.down_action.setEnabled(has and 0 <= idx < len(self.book.chapters) - 1)
+        self.up_action.setEnabled(matter.stepped(self.book.chapters, idx, -1) is not None)
+        self.down_action.setEnabled(matter.stepped(self.book.chapters, idx, 1) is not None)
+        self.section_here_action.setEnabled(bool(ch) and not ch.kind)
 
     def current_index(self) -> int:
         for i, ch in enumerate(self.book.chapters):
@@ -1628,7 +1662,7 @@ class MainWindow(QMainWindow):
         ch.title = text
         item = self.chapter_list.currentItem()
         if item:
-            item.setText(text or "Untitled chapter")
+            item.setText(_name(ch))
         self.set_dirty()
         self.words_timer.start()
         self.preview_timer.start()
@@ -1959,7 +1993,7 @@ class MainWindow(QMainWindow):
             if not item:
                 continue
             gone = self._missing_pictures(ch)
-            tip = f"{ch.title or 'Untitled chapter'} · {ch.word_count():,} words"
+            tip = f"{_name(ch)} · {ch.word_count():,} words"
             if gone:
                 tip += "\nPictures not found: " + ", ".join(name for _pos, name in gone[:6])
             item.setData(CHAPTER_MISSING, len(gone))
@@ -2014,15 +2048,24 @@ class MainWindow(QMainWindow):
         return excerpt_of(ch.text)
 
     def refresh_cards(self):
-        """Every card's words, opening and number, after a change to more than one chapter."""
+        """Every card's words, opening, number and section, after a change to more than one
+        chapter."""
         n = 0
+        inside = matter.inside_section(self.book.chapters)
         for row, ch in enumerate(self.book.chapters):
             item = self.chapter_list.item(row)
             n += not ch.kind
             if item:
                 item.setData(CHAPTER_WORDS, ch.word_count())
                 item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
-                item.setData(CHAPTER_NUMBER, "" if ch.kind else str(n))
+                number = "Section" if matter.is_section(ch) else "" if ch.kind else str(n)
+                item.setData(CHAPTER_NUMBER, number)
+                more = inside[row + 1 : row + 2] == [True]
+                if matter.is_section(ch):
+                    group = GROUP_START if more else GROUP_ALONE
+                else:
+                    group = "" if not inside[row] else GROUP_INSIDE if more else GROUP_END
+                item.setData(CHAPTER_GROUP, group)
 
     def refresh_counts(self):
         chapters = self.book.chapters
@@ -2037,15 +2080,23 @@ class MainWindow(QMainWindow):
                 item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
             before = sum(c.word_count() for c in chapters[:idx])
             start = round(100 * before / total) if total else 0
-            self.chapter_heading.setText(
-                f"{self._place_name(idx)} · {ch.title or 'Untitled chapter'}"
-            )
+            self.chapter_heading.setText(f"{self._place_name(idx)} · {_name(ch)}")
             self.chapter_meta.setText(
                 f"{words:,} word{'s' if words != 1 else ''} · {reading_time(words)}"
                 f" · starts at {start}%"
                 if not matter.is_automatic(ch)
                 else "Follows your chapter titles"
             )
+            if matter.is_section(ch):
+                held = chapters[idx + 1 : matter.section_end(chapters, idx)]
+                n = sum(not c.kind for c in held)
+                words += sum(c.word_count() for c in held)
+                self.chapter_meta.setText(
+                    f"{n} chapter{'s' if n != 1 else ''} · "
+                    f"{words:,} word{'s' if words != 1 else ''}"
+                    if held
+                    else "New chapters go in it"
+                )
             for row, other in enumerate(chapters):
                 if matter.is_automatic(other) and (card := self.chapter_list.item(row)):
                     card.setData(CHAPTER_EXCERPT, self._excerpt(other))
@@ -2081,6 +2132,9 @@ class MainWindow(QMainWindow):
         page = matter.page_of(self.book.chapters[idx])
         if page:
             return "Front matter" if page.front else "Back matter"
+        if matter.is_section(self.book.chapters[idx]):
+            flags = [matter.is_section(c) for c in self.book.chapters]
+            return f"Section {sum(flags[: idx + 1])} of {sum(flags)}"
         n = sum(not c.kind for c in self.book.chapters[: idx + 1])
         return f"Chapter {n} of {self._chapter_count()}"
 
@@ -2359,8 +2413,9 @@ class MainWindow(QMainWindow):
         )
         ch = self.preview_chapter()
         if ch:
+            inside = matter.inside_section(self.book.chapters)
             entries = [
-                (f"chapter:{self.book.chapters[i].id}", name)
+                (f"chapter:{self.book.chapters[i].id}", name, inside[i])
                 for i, name in matter.contents_entries(self.book)
             ]
             body = chapter_body(
@@ -2413,6 +2468,28 @@ class MainWindow(QMainWindow):
         self.chapter_title.setFocus()
         self.chapter_title.selectAll()
 
+    def add_section(self):
+        chapters = self.book.chapters
+        self._insert_section(matter.section_place(chapters, self.current_index()))
+
+    def start_section_here(self):
+        """Puts a section in front of the open chapter, so the chapter is the first one in it."""
+        ch = self.chapter(self.current_id)
+        if ch and not ch.kind:
+            self._insert_section(self.current_index())
+
+    def _insert_section(self, at: int):
+        self.set_stage("write")
+        chapters = list(self.book.chapters)
+        n = sum(matter.is_section(c) for c in chapters) + 1
+        base = self.project_path.parent if self.project_path else None
+        section = Chapter(title=f"Section {n}", base_dir=base, kind=SECTION)
+        chapters.insert(at, section)
+        self.push_chapters("Add Section", chapters, section.id)
+        log.info("Added a section (%d sections)", n)
+        self.chapter_title.setFocus()
+        self.chapter_title.selectAll()
+
     def _fill_page_menu(self, menu: QMenu):
         for front in (True, False):
             menu.addSection("Before the chapters" if front else "After the chapters")
@@ -2436,7 +2513,7 @@ class MainWindow(QMainWindow):
         self.editor.setFocus()
 
     def _noun(self, ch: Chapter) -> str:
-        return "Page" if matter.page_of(ch) else "Chapter"
+        return "Section" if matter.is_section(ch) else "Page" if matter.page_of(ch) else "Chapter"
 
     def ask_remove(self, chapter_id: str | None = None):
         """Removes a chapter or page after a question. Without an id, the open one."""
@@ -2446,8 +2523,10 @@ class MainWindow(QMainWindow):
         noun, words = self._noun(ch), ch.word_count()
         box = QMessageBox(self)
         box.setWindowTitle(f"Remove {noun}")
-        box.setText(f"Remove “{ch.title.strip() or 'Untitled chapter'}” from the book?")
+        box.setText(f"Remove “{_name(ch)}” from the book?")
         about = f"It has {words:,} word{'s' if words != 1 else ''}. " if words else ""
+        if matter.is_section(ch):
+            about += "Its chapters stay in the book. "
         box.setInformativeText(f"{about}You can undo this until you close the book.")
         yes = box.addButton(f"Remove {noun}", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
@@ -2468,16 +2547,13 @@ class MainWindow(QMainWindow):
             select = chapters[min(idx, len(chapters) - 1)].id if chapters else None
         self.push_chapters(f"Remove {self._noun(ch)}", chapters, select)
         log.info("Removed a chapter (%d left)", len(chapters))
-        self.say(f"Removed “{ch.title.strip() or 'Untitled chapter'}”.", undo=True)
+        self.say(f"Removed “{_name(ch)}”.", undo=True)
 
     def move_chapter(self, step: int):
-        idx = self.current_index()
-        target = idx + step
-        if idx < 0 or not 0 <= target < len(self.book.chapters):
-            return
-        chapters = list(self.book.chapters)
-        chapters.insert(target, chapters.pop(idx))
-        self.push_chapters(f"Move {self._noun(chapters[target])}", chapters, self.current_id)
+        chapters = matter.stepped(self.book.chapters, self.current_index(), step)
+        if chapters:
+            noun = self._noun(self.chapter(self.current_id))
+            self.push_chapters(f"Move {noun}", chapters, self.current_id)
 
     def on_rows_moved(self):
         order = [
@@ -2486,7 +2562,20 @@ class MainWindow(QMainWindow):
         if order == [c.id for c in self.book.chapters]:
             return
         by_id = {c.id: c for c in self.book.chapters}
-        self.push_chapters("Move Chapter", [by_id[i] for i in order], self.current_id)
+        after = [by_id[i] for i in order]
+        ch = by_id.get(self.current_id)  # A drag starts by selecting the card
+        if ch and matter.is_section(ch):
+            chapters = self.book.chapters
+            following = after[after.index(ch) + 1 :]
+            before = chapters.index(following[0]) if following else len(chapters)
+            after = matter.dropped_section(chapters, chapters.index(ch), before)
+            if after == chapters:  # Nothing to change, so put the card back
+                changed = self.isWindowModified()
+                self.apply_chapters(chapters, ch.id)
+                self.set_dirty(changed)
+                return
+        noun = self._noun(ch) if ch else "Chapter"
+        self.push_chapters(f"Move {noun}", after, self.current_id)
 
     def chapter_menu(self, pos):
         item = self.chapter_list.itemAt(pos)
@@ -2496,6 +2585,9 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addActions([self.up_action, self.down_action])
         menu.addSeparator()
+        if self.section_here_action.isEnabled():
+            menu.addAction(self.section_here_action)
+            menu.addSeparator()
         menu.addAction(self.remove_action)
         menu.exec(self.chapter_list.viewport().mapToGlobal(pos))
 
@@ -2917,8 +3009,10 @@ class MainWindow(QMainWindow):
                 extra = f" · {pics} picture{'s' if pics != 1 else ''}" if pics else ""
                 self.check_list.addWidget(
                     self._ok_row(
-                        f"{number}{ch.title or 'Untitled chapter'}{extra}",
-                        "" if matter.is_automatic(ch) else f"{ch.word_count():,}",
+                        f"{number}{_name(ch)}{extra}",
+                        ""
+                        if matter.is_automatic(ch) or (matter.is_section(ch) and not ch.text)
+                        else f"{ch.word_count():,}",
                     )
                 )
         if not self.book.chapters:

@@ -38,7 +38,10 @@ from .widgets import PageView
 
 CHAPTER_EXCERPT = Qt.ItemDataRole.UserRole + 2
 CHAPTER_NUMBER = Qt.ItemDataRole.UserRole + 4  # Empty for front and back matter
+CHAPTER_GROUP = Qt.ItemDataRole.UserRole + 5  # "", or its place in a section, from GROUP_*
 CHAPTER_MISSING = Qt.ItemDataRole.UserRole + 3  # How many of its pictures can't be found
+
+GROUP_START, GROUP_INSIDE, GROUP_END, GROUP_ALONE = "start", "inside", "end", "alone"
 
 # Reader screens, in logical pixels: (name, screen width, height / width, bezel, corner, margin)
 DEVICES = {
@@ -80,6 +83,10 @@ class ChapterCardDelegate(QStyledItemDelegate):
         card = QRectF(r.left() + 6, r.top() + 8, self.CARD.width(), self.CARD.height())
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        group = index.data(CHAPTER_GROUP) or ""
+        is_section = group in (GROUP_START, GROUP_ALONE)
+        if group:
+            self._paint_band(p, QRectF(r), group)
         _shadow(p, card, 3, 0.55 if not theme.is_dark() else 1.4)
         p.setBrush(QColor(c.paper))
         if selected:
@@ -104,12 +111,21 @@ class ChapterCardDelegate(QStyledItemDelegate):
         p.setPen(ink)
         inner = card.adjusted(7, 9, -7, -6)
         fm = QFontMetricsF(tf)
-        p.drawText(
-            QRectF(inner.left(), inner.top(), inner.width(), fm.height()),
-            Qt.AlignmentFlag.AlignHCenter,
-            fm.elidedText(title, Qt.TextElideMode.ElideRight, inner.width()),
-        )
-        excerpt = index.data(CHAPTER_EXCERPT) or ""
+        if is_section:  # A title in the middle of its page, as it is in the book
+            for px in (10, 9, 8, 7, 6):  # Small enough for the longest word
+                tf.setPixelSize(px)
+                fm = QFontMetricsF(tf)
+                if all(fm.horizontalAdvance(word) <= inner.width() for word in title.split()):
+                    break
+            p.setFont(tf)
+            p.drawText(inner, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, title)
+        else:
+            p.drawText(
+                QRectF(inner.left(), inner.top(), inner.width(), fm.height()),
+                Qt.AlignmentFlag.AlignHCenter,
+                fm.elidedText(title, Qt.TextElideMode.ElideRight, inner.width()),
+            )
+        excerpt = "" if is_section else index.data(CHAPTER_EXCERPT) or ""
         if excerpt:
             ef = QFont(self.family)
             ef.setPixelSize(5)
@@ -137,6 +153,20 @@ class ChapterCardDelegate(QStyledItemDelegate):
             p.setFont(nf)
             p.setPen(QColor(c.paper))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "!")
+        p.restore()
+
+    @staticmethod
+    def _paint_band(p: QPainter, r: QRectF, group: str) -> None:
+        """The tint behind a section and its chapters. Cards sit edge to edge, so each paints its
+        own part and only the first and last have round corners."""
+        band = r.adjusted(0, 1, 0, -1)
+        shape = QPainterPath()
+        left = 0 if group in (GROUP_START, GROUP_ALONE) else 12  # Round corners go out of sight
+        right = 0 if group in (GROUP_END, GROUP_ALONE) else 12
+        shape.addRoundedRect(band.adjusted(1 - left, 0, right - 1, 0), 7, 7)
+        p.save()
+        p.setClipRect(r)
+        p.fillPath(shape, theme.qc(theme.colors().ink, 0.10 if theme.is_dark() else 0.07))
         p.restore()
 
 

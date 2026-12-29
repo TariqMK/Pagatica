@@ -213,6 +213,15 @@ CONTENTS_CSS = (
 )
 
 
+def section_css(rtl: bool = False) -> str:
+    """Added to the stylesheet of a book with sections."""
+    side = "0.6em 1.5em 0 0" if rtl else "0.6em 0 0 1.5em"
+    return (
+        "section.part h1 { text-align: center; margin-top: 30%; }\n"
+        f"ul.contents ul {{ list-style: none; margin: {side}; padding: 0; }}\n"
+    )
+
+
 def preview_heading_px(key: str, base_px: float, layout: dict[str, str] | None = None) -> int:
     """The chapter heading's size in the preview. Qt draws <h1> at its own size whatever the
     stylesheet says, so the page sets this one itself."""
@@ -254,6 +263,7 @@ def preview_css(
         f"{p_rule}\n"
         "p.first { text-indent: 0px; }\n"
         f"p.contents {{ text-indent: 0px; margin-bottom: {size * 0.6:.0f}px; }}\n"
+        f"p.inside {{ margin-{'right' if rtl else 'left'}: {size * 1.5:.0f}px; }}\n"
         "p.contents a { text-decoration: none; }\n"
         f"p.caption {{ text-indent: 0px; font-style: italic; font-size: {size * 0.85:.0f}px; }}\n"
         "a.missing-image, .missing-image { color: #b3402e; text-decoration: none; }\n"

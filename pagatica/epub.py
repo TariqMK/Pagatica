@@ -11,9 +11,9 @@ from pathlib import Path
 
 from . import matter
 from .book import Book, chapter_labels
-from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body
+from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body, nested_items
 from .fonts import MEDIA_TYPES, VARIANT_CSS, get_font, variants_used
-from .styles import CONTENTS_CSS, epub_css
+from .styles import CONTENTS_CSS, epub_css, section_css
 
 CONTENT = "OEBPS"
 
@@ -101,7 +101,8 @@ def build_files(
 
     link_map = chapter_links(book)
     labels = chapter_labels(book)
-    contents = [(chapter_file(i), name) for i, name in matter.contents_entries(book)]
+    inside = matter.inside_section(book.chapters)
+    contents = [(chapter_file(i), name, inside[i]) for i, name in matter.contents_entries(book)]
     files: dict[str, bytes] = {
         "mimetype": b"application/epub+zip",
         "META-INF/container.xml": CONTAINER_XML.encode(),
@@ -115,6 +116,8 @@ def build_files(
         page = matter.page_of(ch)
         kind = page.epub_type if page else "chapter"
         style = f' class="matter{" centred" if page.centred else ""}"' if page else ""
+        if matter.is_section(ch):
+            kind, style = "part", ' class="part"'
         body = f'<section epub:type="{kind}" id="c{i + 1}"{style}>\n{converted.html}\n</section>'
         content[chapter_file(i)] = _page(ch.title or title, lang, body).encode()
 
@@ -163,10 +166,8 @@ def build_files(
         )
 
     step(len(book.chapters) + 1, "Table of contents")
-    nav_items = "\n".join(
-        f'<li><a href="{chapter_file(i)}">{_escape(label)}</a></li>'
-        for i, label in enumerate(labels)
-    )
+    links = [f'<a href="{chapter_file(i)}">{_escape(name)}</a>' for i, name in enumerate(labels)]
+    nav_items = nested_items(links, inside, "ol")
     nav_body = (
         f'<nav epub:type="toc" id="toc" role="doc-toc">\n<h1>Contents</h1>\n<ol>\n{nav_items}\n'
         "</ol>\n</nav>"
@@ -195,6 +196,8 @@ def build_files(
     css = epub_css(book.style, font, book.layout, is_rtl(lang))
     if any(matter.is_automatic(ch) for ch in book.chapters):
         css += CONTENTS_CSS
+    if any(matter.is_section(ch) for ch in book.chapters):
+        css += section_css(is_rtl(lang))
     content["style.css"] = (css + font_faces).encode()
     content["toc.ncx"] = _ncx(book, title).encode()
 
@@ -260,12 +263,18 @@ def _opf(book: Book, title: str, lang: str, manifest, spine, cover_id) -> str:
 
 
 def _ncx(book: Book, title: str) -> str:
-    points = "\n".join(
-        f'    <navPoint id="np{i + 1}" playOrder="{i + 1}">'
-        f"<navLabel><text>{_escape(label)}</text></navLabel>"
-        f'<content src="{chapter_file(i)}"/></navPoint>'
-        for i, label in enumerate(chapter_labels(book))
-    )
+    labels = chapter_labels(book)
+
+    def point(i: int, within: list[int]) -> str:
+        inner = "".join(f"\n  {point(j, [])}" for j in within)
+        return (
+            f'    <navPoint id="np{i + 1}" playOrder="{i + 1}">'
+            f"<navLabel><text>{_escape(labels[i])}</text></navLabel>"
+            f'<content src="{chapter_file(i)}"/>{inner}</navPoint>'
+        )
+
+    groups = matter.grouped(list(range(len(labels))), matter.inside_section(book.chapters))
+    points = "\n".join(point(i, within) for i, within in groups)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">\n'

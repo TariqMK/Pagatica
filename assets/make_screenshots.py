@@ -47,6 +47,8 @@ CHAPTERS = {
     "promised.",
 }
 
+SECTIONS = [(1, "The dark season")]  # Place in the list, and title
+
 
 def newest_tag() -> str | None:
     try:
@@ -128,7 +130,7 @@ def main() -> int:
         app.setStyle("Fusion")
 
     from pagatica import update_check
-    from pagatica.book import Book, import_chapter
+    from pagatica.book import SECTION, Book, Chapter, import_chapter
     from pagatica.profiles import Design
     from pagatica.settings import Settings, SettingsStore
     from pagatica.ui.main_window import MainWindow
@@ -155,6 +157,8 @@ def main() -> int:
             description="A new keeper arrives at a lighthouse that has been dark for three nights.",
         )
         book.chapters = [import_chapter(books / n) for n in CHAPTERS]
+        for at, title in SECTIONS:
+            book.chapters.insert(at, Chapter(title, kind=SECTION))
         return book
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -167,7 +171,7 @@ def main() -> int:
         window.load_book(book, None)
         window.setWindowModified(False)
         window.show()
-        window.select_chapter(window.book.chapters[1].id)
+        window.select_chapter(window.book.chapters[2].id)  # The lamp room
         window.set_stage("write")
         app.processEvents()
         render(window, OUT / f"write-{scheme}.png")

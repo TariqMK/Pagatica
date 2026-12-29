@@ -135,6 +135,13 @@ h1 { font-size: 64px; line-height: 1.05; letter-spacing: -0.02em; font-weight: 6
 .ch-cards .n { font: 10px var(--mono); color: var(--text-muted); }
 .ch-cards .sel .card { box-shadow: 0 0 0 2px var(--accent), 0 4px 10px rgba(0, 0, 0, 0.45); }
 .ch-cards .sel .n { color: var(--accent); }
+.ch-cards { isolation: isolate; }
+.ch-cards .sec { position: relative; }
+.ch-cards .sec::before { content: ""; position: absolute; z-index: -1; inset: -6px; background: rgba(232, 228, 220, 0.1); }
+.ch-cards .first::before { border-radius: 6px 0 0 6px; }
+.ch-cards .last::before { border-radius: 0 6px 6px 0; }
+.ch-cards .first .card { justify-content: center; }
+.ch-cards .first .card b { font-size: 8px; white-space: normal; }
 .ch-cards .tile .card {
   align-items: center; justify-content: center; gap: 4px; background: transparent; box-shadow: none;
   border: 1px dashed var(--hair); font-size: 8px; line-height: 1.2; text-align: center; color: var(--text-secondary);

@@ -1,4 +1,5 @@
-"""Front and back matter: the pages before and after the chapters, with a starting text."""
+"""Front and back matter: the pages before and after the chapters, with a starting text.
+Also the sections that chapters are grouped in."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from .book import Book, Chapter, chapter_labels
+from .book import SECTION, Book, Chapter, chapter_labels
 
 
 @dataclass(frozen=True)
@@ -146,3 +147,99 @@ def chapter_place(chapters: list[Chapter], after: int) -> int:
         (i for i, c in enumerate(chapters) if (p := page_of(c)) and not p.front), len(chapters)
     )
     return min(max(at, front), max(back, front))
+
+
+# ---- Sections ----------------------------------------------------------------------------------
+# A section is an entry in the chapter list. It holds every entry after it, up to the next section
+# or the first page of back matter.
+
+
+def is_section(ch: Chapter) -> bool:
+    return ch.kind == SECTION
+
+
+def _can_be_inside(ch: Chapter) -> bool:
+    page = page_of(ch)
+    return not is_section(ch) and (page is None or page.front)
+
+
+def section_end(chapters: list[Chapter], at: int) -> int:
+    """The index after the last entry of the section at this index."""
+    end = at + 1
+    while end < len(chapters) and _can_be_inside(chapters[end]):
+        end += 1
+    return end
+
+
+def inside_section(chapters: list[Chapter]) -> list[bool]:
+    """Whether each entry is inside a section."""
+    flags, open_ = [], False
+    for ch in chapters:
+        inside = open_ and _can_be_inside(ch)
+        flags.append(inside)
+        open_ = inside or is_section(ch)
+    return flags
+
+
+def grouped[T](items: list[T], inside: list[bool]) -> list[tuple[T, list[T]]]:
+    """Each outer item with the items inside it, for a contents list with two levels."""
+    groups: list[tuple[T, list[T]]] = []
+    for item, within in zip(items, inside, strict=True):
+        if within and groups:
+            groups[-1][1].append(item)
+        else:
+            groups.append((item, []))
+    return groups
+
+
+def section_place(chapters: list[Chapter], after: int) -> int:
+    """Where a new section goes: after this chapter, or after the whole section at this index."""
+    if 0 <= after < len(chapters) and is_section(chapters[after]):
+        return section_end(chapters, after)
+    return chapter_place(chapters, after)
+
+
+def _moved(chapters: list[Chapter], start: int, end: int, before: int) -> list[Chapter]:
+    """The list with entries start to end moved in front of the one at index before."""
+    block = chapters[start:end]
+    if before <= start:
+        return chapters[:before] + block + chapters[before:start] + chapters[end:]
+    return chapters[:start] + chapters[end:before] + block + chapters[before:]
+
+
+def stepped(chapters: list[Chapter], at: int, step: int) -> list[Chapter] | None:
+    """The list with one entry moved a place up (-1) or down (1), or None if it can't move.
+
+    A section trades places with the section beside it, and takes its chapters along. With only
+    chapters above it, it starts one chapter earlier instead."""
+    if not 0 <= at < len(chapters) or not 0 <= at + step < len(chapters):
+        return None
+    if not is_section(chapters[at]):
+        return _moved(chapters, at, at + 1, at - 1 if step < 0 else at + 2)
+    end = section_end(chapters, at)
+    if step > 0:
+        if end == len(chapters) or not is_section(chapters[end]):
+            return None
+        return _moved(chapters, at, end, section_end(chapters, end))
+    above = next((i for i in range(at - 1, -1, -1) if not _can_be_inside(chapters[i])), None)
+    if above is not None and is_section(chapters[above]):
+        return _moved(chapters, at, end, above)
+    return None if chapters[at - 1].kind else _moved(chapters, at, at + 1, at - 1)
+
+
+def dropped_section(chapters: list[Chapter], at: int, before: int) -> list[Chapter]:
+    """The list after the section at this index is dropped in front of the entry at index before.
+
+    Among its own chapters, or those just above it, only the place where the section starts
+    changes. Anywhere else the section moves with its chapters, and never splits another one."""
+    end = section_end(chapters, at)
+    group = first = at
+    while group and _can_be_inside(chapters[group - 1]):
+        group -= 1
+    while first and not chapters[first - 1].kind:
+        first -= 1
+    if group <= before <= end:
+        return _moved(chapters, at, at + 1, max(before, first))
+    while before < len(chapters) and _can_be_inside(chapters[before]):
+        before += 1
+    return _moved(chapters, at, end, before)
