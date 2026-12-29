@@ -156,6 +156,24 @@ def test_spelling_is_marked_corrected_and_learned(window, qapp):
 
 
 @needs_packs
+@pytest.mark.parametrize("at", [8, 12, 15])  # Its start, middle and end; each emoji is two
+def test_a_word_after_emoji_is_corrected(window, qapp, at):
+    window.show()
+    load(window, "First 😀\n\n😀 😀 a harbuor, quiiet 😀")
+    window.book.language = "en-GB"
+    window.spell.refresh()
+    wait(qapp, lambda: window.spell.speller)
+    cur = window.editor.textCursor()
+    cur.setPosition(window.editor.document().findBlockByNumber(2).position() + at)
+    menu = QMenu()
+    window.spell.fill_menu(menu, cur)
+    names = [a.text() for a in menu.actions()]
+    assert "harbour" in names
+    next(a for a in menu.actions() if a.text() == "harbour").trigger()
+    assert window.book.chapters[0].text == "First 😀\n\n😀 😀 a harbour, quiiet 😀"
+
+
+@needs_packs
 def test_spelling_follows_the_language_and_the_setting(window, qapp):
     window.show()
     load(window, "The harbuor")

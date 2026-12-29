@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QTextCursor
 
 from .. import spelling
+from .widgets import _units
 from .workers import Worker, start
 
 log = logging.getLogger(__name__)
@@ -83,10 +84,13 @@ class SpellCheck(QObject):
         block = cursor.block()
         text, at = block.text(), cursor.positionInBlock()
         marked = spelling.mistakes(text, self.right, self.window.highlighter.enabled)
-        span = next((s for s in marked if s[0] <= at <= s[1]), None)
-        if not span:
+        for a, b in marked:
+            span = _units(text[:a]), _units(text[:b])  # Where the word is for Qt
+            if span[0] <= at <= span[1]:
+                word = text[a:b]
+                break
+        else:
             return
-        word = text[span[0] : span[1]]
         first = menu.actions()[0] if menu.actions() else None
         start_of_block = block.position()
         actions = []
