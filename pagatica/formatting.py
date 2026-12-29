@@ -204,7 +204,7 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
     return Edit(result, a + len(lead), a + len(lead) + len(block))
 
 
-# ---- Scene breaks, links and footnotes ----------------------------------------------------------
+# ---- Scene breaks and links ---------------------------------------------------------------------
 
 
 def insert_scene_break(text: str, start: int, end: int) -> Edit:
@@ -228,12 +228,158 @@ def insert_link(text: str, start: int, end: int, url: str) -> Edit:
     return Edit(result, start + len(link), start + len(link))
 
 
+# ---- Footnotes ----------------------------------------------------------------------------------
+
+_MARK = re.compile(r"\[\^([^\]\n]+)\]")
+_DEFINITION = re.compile(r"^ {0,3}\[\^([^\]\n]+)\]:[ \t]*")
+# Lines that Markdown reads by their start, so a line break before them matters.
+_STRUCTURE = re.compile(r"\s|>|\||(?:[-*+]|#{1,6}|\d+[.)])\s")
+
+
+@dataclass
+class Footnote:
+    label: str
+    note: str  # As the user edits it: one line for each paragraph
+    uses: int  # How many marks in the text lead to it
+
+
+def _definitions(text: str) -> list[tuple[str, int, int, str]]:
+    """Each note in the chapter: its label, where it starts and ends, and its Markdown."""
+    found = []
+    lines = re.findall(r"[^\n]*\n|[^\n]+", text)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    i = 0
+    while i < len(lines):
+        m = _DEFINITION.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        body, last, j = [lines[i][m.end() :].rstrip("\n")], i, i + 1
+        gap = False
+        while j < len(lines):
+            line = lines[j].rstrip("\n")
+            if not line.strip():
+                gap = True
+                body.append("")
+            elif _DEFINITION.match(line) or (gap and not line.startswith(("    ", "\t"))):
+                break
+            else:
+                gap = False
+                body.append(re.sub(r"^(?:\t| {1,4})", "", line))
+                last = j
+            j += 1
+        end = starts[last] + len(lines[last].rstrip("\n"))
+        found.append((m[1], starts[i], end, "\n".join(body).strip("\n")))
+        i = last + 1
+    return found
+
+
+def _marks(text: str, label: str | None = None) -> list[re.Match]:
+    """The footnote marks in the text, without the ones that start a note."""
+    starts = {text.index("[", start) for _label, start, _end, _note in _definitions(text)}
+    return [
+        m
+        for m in _MARK.finditer(text)
+        if m.start() not in starts and (label is None or m[1] == label)
+    ]
+
+
+def _joins(line: str, following: str) -> bool:
+    """True if Markdown shows the two lines as one paragraph."""
+    return bool(
+        line.strip()
+        and following.strip()
+        and not line.endswith(("  ", "\\"))
+        and not line.startswith(("|", ">"))
+        and not _STRUCTURE.match(following)
+    )
+
+
+def _note_to_edit(markdown: str) -> str:
+    """Joins wrapped lines, because a line break in the footnote window is a new paragraph."""
+    if "```" in markdown or "~~~" in markdown:
+        return markdown
+    out: list[str] = []
+    for line in markdown.split("\n"):
+        if out and _joins(out[-1], line):
+            out[-1] += f" {line}"
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _note_to_markdown(note: str) -> str:
+    """The note as it goes after its mark. Later paragraphs are indented, or Markdown takes them
+    for the chapter's own."""
+    code = "```" in note or "~~~" in note
+    out: list[str] = []
+    for line in note.strip().splitlines():
+        if not line.strip():
+            if out[-1] or code:
+                out.append("")
+            continue
+        if not code and _joins(out[-1] if out else "", line):
+            out.append("")
+        out.append(f"    {line}" if out else line)
+    return "\n".join(out)
+
+
+def footnote_at(text: str, start: int, end: int) -> Footnote | None:
+    """The footnote whose mark or note the cursor is on."""
+    if "[^" not in text:
+        return None
+    label = next((m[1] for m in _marks(text) if m.start() <= start and end <= m.end()), None)
+    notes = _definitions(text)
+    if label is None:
+        label = next((x for x, a, b, _note in notes if a <= start and end <= b), None)
+    if label is None:
+        return None
+    # Of two notes with the same mark, the book shows the last.
+    note = next((n for x, _a, _b, n in reversed(notes) if x == label), "")
+    return Footnote(label, _note_to_edit(note), len(_marks(text, label)))
+
+
+def update_footnote(text: str, start: int, end: int, label: str, note: str) -> Edit:
+    """Changes a note's text. A mark that had no note gets one."""
+    new = f"[^{label}]: {_note_to_markdown(note)}"
+    spans = [(a, b) for x, a, b, _note in _definitions(text) if x == label]
+    if not spans:
+        return Edit(f"{text.rstrip()}\n\n{new}\n", start, end)
+    a, b = spans[-1]
+    result = text[:a] + new + text[b:]
+    if start > a:  # The cursor is in the note, or after it
+        start = end = a + len(new) if start <= b else start + len(new) - (b - a)
+    return Edit(result, start, end)
+
+
+def remove_footnote(text: str, start: int, end: int, label: str) -> Edit:
+    """Takes out a note and every mark that leads to it."""
+    spans = [m.span() for m in _marks(text, label)]
+    for x, a, b, _note in _definitions(text):
+        if x == label:
+            while b < len(text) and text[b] == "\n":
+                b += 1
+            if b < len(text) and a and text[a - 2 : a] != "\n\n":
+                b -= 1  # Keeps a blank line, or what follows would join the note above
+            spans.append((a, b))
+    result, pos = text, start
+    for a, b in sorted(spans, reverse=True):
+        result = result[:a] + result[b:]
+        if pos > a:
+            pos = a if pos <= b else pos - (b - a)
+    if any(b == len(text) for _a, b in spans):
+        result = result.rstrip("\n") + ("\n" if text.endswith("\n") else "")
+    pos = min(pos, len(result))
+    return Edit(result, pos, pos)
+
+
 def insert_footnote(text: str, start: int, end: int, note: str) -> Edit:
     """Puts a footnote's number after the selection, or after the word at the cursor, and the
     note itself at the end of the chapter. The book numbers the notes in reading order, so the
     number here only has to be free."""
-    paragraphs = [line.strip() for line in note.splitlines() if line.strip()]
-    if not paragraphs:
+    if not note.strip():
         return Edit(text, start, end)
     while end > start and text[end - 1].isspace():
         end -= 1
@@ -242,11 +388,10 @@ def insert_footnote(text: str, start: int, end: int, note: str) -> Edit:
             end += 1
     line_start = text.rfind("\n", 0, end) + 1
     end = max(end, line_start + _PREFIX.match(text[line_start:].split("\n", 1)[0]).end())
-    used = set(re.findall(r"\[\^([^\]]*)\]", text))
+    used = {m[1] for m in _MARK.finditer(text)}
     number = next(n for n in count(1) if str(n) not in used)
     mark = f"[^{number}]"
     body = (text[:end] + mark + text[end:]).rstrip()
-    # Later paragraphs of a note are indented, or Markdown takes them for the chapter's own.
-    result = f"{body}\n\n{mark}: " + "\n\n    ".join(paragraphs) + "\n"
+    result = f"{body}\n\n{mark}: {_note_to_markdown(note)}\n"
     pos = end + len(mark)
     return Edit(result, pos, pos)

@@ -201,13 +201,20 @@ To hide the reader while you write, select **View > Show Preview While Writing**
 > [!NOTE]
 > The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
 
-### Add a footnote
+### Add, change or remove a footnote
 
 1. Put the cursor on the word, or select the text, that the note belongs to.
 2. Select the footnote button (**x²**) in the formatting bar, or **Format > Footnote…**.
-3. Type the note, then select **OK**.
+3. Type the note, then select **Insert**. Press Return to start a new paragraph in the note.
 
-Pagatica puts a mark such as `[^1]` in the text and the note at the end of the chapter. To change the note, edit it there. To remove a footnote, delete both the mark and the note.
+Pagatica puts a mark such as `[^1]` in the text and the note at the end of the chapter.
+
+To change or remove a footnote:
+
+1. Select its mark in the text, or put the cursor in the note.
+2. In the bar under the text, select **Edit…** or **Remove**. You can also right-click the footnote.
+
+**Remove** takes out the note and every mark that leads to it. To put them back, press Ctrl+Z (⌘Z on macOS).
 
 The book numbers the notes of each chapter in reading order, so a number can differ from the one in the mark. In the reader, select a number to go to its note, and **↩︎** to go back.
 

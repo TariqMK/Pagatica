@@ -2,20 +2,27 @@
 
 import markdown
 from PySide6.QtCore import QUrl
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QMenu
 
 from pagatica.book import Book, Chapter
 from pagatica.formatting import (
     BOLD,
     ITALIC,
+    Footnote,
+    footnote_at,
     heading_level,
     insert_footnote,
     insert_link,
     insert_scene_break,
+    remove_footnote,
     set_heading,
     toggle_emphasis,
     toggle_list,
     toggle_quote,
+    update_footnote,
 )
+from pagatica.ui import theme
 
 
 def test_bold_wraps_the_selection_and_toggles_off():
@@ -99,21 +106,143 @@ def test_footnote_keeps_a_heading_and_ignores_an_empty_note():
     assert insert_footnote("", 0, 0, "x").text == "[^1]\n\n[^1]: x\n"
 
 
-def test_footnote_button_writes_the_note_and_undo_takes_it_out(window, monkeypatch):
+NOTES = """One[^1] two[^b] three[^1].
+
+[^1]: First
+wrapped
+
+    Second *para*
+[^b]: Other
+
+    - x
+    - y
+
+After.
+"""
+
+
+def at(text, piece, inside=0):
+    pos = text.index(piece) + inside
+    return footnote_at(text, pos, pos)
+
+
+def test_footnote_is_found_from_its_mark_and_from_its_note():
+    first = Footnote("1", "First wrapped\n\nSecond *para*", 2)
+    for piece in ("[^1] two", "^1] two", " two", "First", "Second"):
+        assert at(NOTES, piece) == first
+    assert at(NOTES, "- y") == Footnote("b", "Other\n\n- x\n- y", 1)
+    assert at(NOTES, "After") is None and at(NOTES, "One", 1) is None
+    assert footnote_at(NOTES, 0, 10) is None  # More than the mark is selected
+    assert at("Lost[^9]", "9") == Footnote("9", "", 1)
+
+
+def test_footnote_update_changes_only_its_own_note():
+    e = update_footnote(NOTES, 4, 4, "1", "New\n*Two*")
+    assert e.text == NOTES.replace("First\nwrapped\n\n    Second *para*", "New\n\n    *Two*")
+    assert e.start == 4
+    same = at(NOTES, "Other")
+    assert update_footnote(NOTES, 0, 0, "b", same.note).text == NOTES
+    assert update_footnote("Lost[^9]", 5, 5, "9", "Found").text == "Lost[^9]\n\n[^9]: Found\n"
+
+
+def test_footnote_remove_takes_out_the_note_and_every_mark():
+    e = remove_footnote(NOTES, 7, 7, "1")
+    assert e.text == "One two[^b] three.\n\n[^b]: Other\n\n    - x\n    - y\n\nAfter.\n"
+    assert e.text[: e.start] == "One"
+    e = remove_footnote(NOTES, NOTES.index("- x"), NOTES.index("- x"), "b")
+    # What follows must not join the note above.
+    assert e.text.endswith("    Second *para*\n\nAfter.\n")
+    assert "[^b]" not in e.text
+
+
+def test_footnote_insert_then_remove_gives_the_text_back():
+    for text in ("The lamp.\n", "The lamp.\n\n[^x]: Old\n"):
+        e = insert_footnote(text, 5, 5, "One\nTwo")
+        assert remove_footnote(e.text, e.start, e.end, "1").text == text
+
+
+def test_footnote_button_adds_edits_and_removes(window, monkeypatch):
     window.load_book(Book(chapters=[Chapter("One", "Hi 😀 there")]), None)
-    window.select_chapter(window.book.chapters[0].id)
+    chapter = window.book.chapters[0]
+    window.select_chapter(chapter.id)
     window._put_cursor(11)
-    answers = iter([("", True), ("A note", False), ("A note", True)])
-    monkeypatch.setattr(
-        "pagatica.ui.main_window.QInputDialog.getMultiLineText", lambda *a, **k: next(answers)
-    )
-    window.footnote_action.trigger()
-    window.footnote_action.trigger()
-    assert window.book.chapters[0].text == "Hi 😀 there"
-    window.footnote_action.trigger()
-    assert window.book.chapters[0].text == "Hi 😀 there[^1]\n\n[^1]: A note\n"
+
+    def answer(press, note=None):
+        def run(dialog):
+            seen.append((dialog.windowTitle(), dialog.note()))
+            if note is not None:
+                dialog.field.setPlainText(note)
+            {"save": dialog.save_button.click, "remove": lambda: dialog.remove_button.click(),
+             "cancel": dialog.reject}[press]()  # fmt: skip
+            return dialog.result()
+
+        seen = []
+        monkeypatch.setattr("pagatica.ui.main_window.FootnoteDialog.exec", run)
+        window.footnote_action.trigger()
+        return seen[0]
+
+    answer("cancel", "A note")
+    answer("save", "  ")  # The button is off without a note
+    assert chapter.text == "Hi 😀 there"
+    assert answer("save", "A note") == ("Insert Footnote", "")
+    added = "Hi 😀 there[^1]\n\n[^1]: A note\n"
+    assert chapter.text == added
+    assert answer("save", "Better") == ("Edit Footnote", "A note")
+    assert chapter.text == added.replace("A note", "Better")
+    assert answer("remove") == ("Edit Footnote", "Better")
+    assert chapter.text == "Hi 😀 there\n"
     window.editor.undo()
-    assert window.book.chapters[0].text == "Hi 😀 there"
+    window.editor.undo()
+    assert chapter.text == added
+
+
+def test_footnote_bar_and_menu_follow_the_cursor(window, monkeypatch):
+    text = "One[^1] two[^1].\n\n[^1]: A note"
+    window.load_book(Book(chapters=[Chapter("One", text), Chapter("Two", text, "text")]), None)
+    chapter, plain = window.book.chapters
+    window.select_chapter(chapter.id)
+    bar = window.footnote_bar
+
+    def menu(pos):
+        m, cur = QMenu(), window.editor.textCursor()
+        m.addAction("Paste")
+        cur.setPosition(pos)
+        window.editor.menu_opening.emit(m, cur)
+        return m
+
+    window._put_cursor(0)
+    assert bar.isHidden()
+    m = menu(0)
+    assert [a.text() for a in m.actions()] == ["Paste"]
+    window._put_cursor(5)
+    assert not bar.isHidden() and bar.name.text() == "Footnote, used 2 times"
+    assert bar.note.toolTip() == "A note"
+
+    def change(dialog):
+        dialog.field.setPlainText("Better")
+        dialog.save_button.click()
+        return dialog.result()
+
+    monkeypatch.setattr("pagatica.ui.main_window.FootnoteDialog.exec", change)
+    bar.edit.click()
+    assert chapter.text == text.replace("A note", "Better") and bar.note.toolTip() == "Better"
+
+    window._put_cursor(0)
+    m = menu(text.index("A note"))
+    assert [a.text() for a in m.actions()] == ["Edit Footnote…", "Remove Footnote", "", "Paste"]
+    m.actions()[1].trigger()
+    assert chapter.text.rstrip() == "One two." and bar.isHidden()
+    window.editor.undo()
+    window._put_cursor(5)
+    bar.remove.click()
+    assert chapter.text.rstrip() == "One two." and bar.isHidden()
+
+    window.editor.undo()
+    window._put_cursor(5)
+    window.select_chapter(plain.id)
+    window._put_cursor(5)
+    m = menu(5)
+    assert bar.isHidden() and len(m.actions()) == 1
 
 
 def test_footnote_number_in_the_preview_leads_to_the_note_and_back(window):
@@ -151,3 +280,30 @@ def test_format_buttons_are_off_for_plain_text(window):
     assert not window.bold_action.isEnabled()
     window.show_details()
     assert not window.italic_action.isEnabled()
+
+
+def test_footnote_marks_are_small_and_gold_in_markdown_only(window):
+    text = "Hi 😀 there[^12]\n\n# Head[^2]\n\n```\ncode[^3]\n```"
+    plain = Chapter("Two", text, "text")
+    window.load_book(Book(chapters=[Chapter("One", text), plain]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    gold = QColor(theme.colors().accent_ink)
+
+    def raised():
+        """The text of each raised part, and whether it is gold."""
+        out = []
+        block = window.editor.document().begin()
+        while block.isValid():
+            units = block.text().encode("utf-16-le")
+            for r in block.layout().formats():
+                if r.format.verticalAlignment() == r.format.VerticalAlignment.AlignSuperScript:
+                    part = units[r.start * 2 : (r.start + r.length) * 2].decode("utf-16-le")
+                    out.append((part, r.format.foreground().color() == gold))
+            block = block.next()
+        return out
+
+    assert raised() == [
+        ("[^", False), ("12", True), ("]", False), ("[^", False), ("2", True), ("]", False)
+    ]  # fmt: skip
+    window.select_chapter(plain.id)
+    assert raised() == []

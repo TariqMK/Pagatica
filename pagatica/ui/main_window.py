@@ -107,8 +107,9 @@ from .cards import (
     excerpt_of,
     status_dot,
 )
-from .dialogs import AboutDialog, LogPathDialog, TextDialog, third_party_text
+from .dialogs import AboutDialog, FootnoteDialog, LogPathDialog, TextDialog, third_party_text
 from .find_bar import FindBar, Finder
+from .footnote_bar import FootnoteBar
 from .picture_bar import PictureBar
 from .spell import SpellCheck
 from .widgets import (
@@ -461,7 +462,7 @@ class MainWindow(QMainWindow):
             "separator-horizontal",
         )
         self.link_action = a("Link…", self.insert_link, "Ctrl+K", "link")
-        self.footnote_action = a("Footnote…", self.insert_footnote, "Ctrl+Alt+F", "superscript")
+        self.footnote_action = a("Footnote…", self.edit_footnote, "Ctrl+Alt+F", "superscript")
         self.picture_action = a("Picture…", self.insert_picture, "Ctrl+Shift+P", "image")
         self.format_actions = [
             self.bold_action,
@@ -478,6 +479,8 @@ class MainWindow(QMainWindow):
         for act in self.format_actions:
             tip = act.text().rstrip("…")
             keys = act.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+            if act is self.footnote_action:
+                tip = "Add a footnote, or edit the one at the cursor"
             act.setToolTip(f"{tip} ({keys})" if keys else tip)
 
     def _build_menus(self):
@@ -774,6 +777,8 @@ class MainWindow(QMainWindow):
         self.editor.textChanged.connect(self.on_text_changed)
         self.editor.cursorPositionChanged.connect(self.refresh_heading_button)
         self.editor.cursorPositionChanged.connect(self.refresh_picture_bar)
+        self.editor.cursorPositionChanged.connect(self.refresh_footnote_bar)
+        self.editor.menu_opening.connect(self.fill_footnote_menu)
         # Queued: a drop must finish before the text changes or a message opens.
         queued = Qt.ConnectionType.QueuedConnection
         self.editor.pictures_added.connect(self.add_pictures, queued)
@@ -787,6 +792,12 @@ class MainWindow(QMainWindow):
         self.picture_bar.remove_requested.connect(self.remove_picture)
         self.picture_bar.hide()
         layout.addWidget(self.picture_bar)
+
+        self.footnote_bar = FootnoteBar()
+        self.footnote_bar.edit_requested.connect(self.edit_footnote)
+        self.footnote_bar.remove_requested.connect(self.remove_footnote)
+        self.footnote_bar.hide()
+        layout.addWidget(self.footnote_bar)
 
         footer = QFrame(objectName="editorFooter")
         row = QHBoxLayout(footer)
@@ -1346,8 +1357,8 @@ class MainWindow(QMainWindow):
             #strip {{ background: {c.strip}; border-bottom: 1px solid {c.hair}; }}
             #vrule {{ background: {c.hair}; }}
             #chapterStrip {{ background: transparent; border: none; }}
-            #pictureBar {{ background: {c.bar}; border-top: 1px solid {c.hair}; }}
-            #pictureBar QPushButton#small {{ padding: 4px 9px; }}
+            #pictureBar, #footnoteBar {{ background: {c.bar}; border-top: 1px solid {c.hair}; }}
+            #pictureBar QPushButton#small, #footnoteBar QPushButton#small {{ padding: 4px 9px; }}
             #fieldLabel[missing="true"] {{ color: {c.error}; }}
             #warning {{ background: transparent; border: 1px solid transparent; color: {c.error};
                 padding: 2px 6px; }}
@@ -1744,6 +1755,7 @@ class MainWindow(QMainWindow):
         self.heading_button.setEnabled(on)
         self.editor.takes_pictures = markdown
         self.refresh_picture_bar()
+        self.refresh_footnote_bar()
         automatic = bool(ch) and matter.is_automatic(ch)
         why = "Pagatica fills in this page" if automatic else "Formatting is for Markdown chapters"
         self.format_bar.setToolTip("" if on else why)
@@ -1779,14 +1791,64 @@ class MainWindow(QMainWindow):
             self._apply_edit(text, formatting.insert_link(text, start, end, url))
         self.editor.setFocus()
 
-    def insert_footnote(self):
+    def edit_footnote(self):
+        """Adds a footnote, or opens the one at the cursor to change or remove it."""
         if not self._markdown_chapter():
             return
         text, start, end = self._selection()
-        note, ok = QInputDialog.getMultiLineText(self, "Insert Footnote", "Note:")
-        if ok and note.strip():
-            self._apply_edit(text, formatting.insert_footnote(text, start, end, note))
+        old = formatting.footnote_at(text, start, end)
+        dialog = FootnoteDialog(old.note, old.uses, self) if old else FootnoteDialog(parent=self)
+        if dialog.exec():
+            note = dialog.note()
+            if not old:
+                self._apply_edit(text, formatting.insert_footnote(text, start, end, note))
+            elif dialog.remove:
+                self._apply_edit(text, formatting.remove_footnote(text, start, end, old.label))
+            elif note != old.note:
+                self._apply_edit(
+                    text, formatting.update_footnote(text, start, end, old.label, note)
+                )
+        dialog.deleteLater()
         self.editor.setFocus()
+
+    def remove_footnote(self):
+        """Takes out the footnote at the cursor: the note and every number that leads to it."""
+        if not self._markdown_chapter():
+            return
+        text, start, end = self._selection()
+        old = formatting.footnote_at(text, start, end)
+        if old:
+            self._apply_edit(text, formatting.remove_footnote(text, start, end, old.label))
+
+    def refresh_footnote_bar(self):
+        if self._loading:
+            return
+        old = formatting.footnote_at(*self._selection()) if self._markdown_chapter() else None
+        was_hidden = self.footnote_bar.isHidden()
+        if old:
+            self.footnote_bar.show_footnote(old)
+        self.footnote_bar.setVisible(old is not None)
+        if old and was_hidden:  # The bar takes room from the editor and could cover the line
+            QTimer.singleShot(0, self.editor.ensureCursorVisible)
+
+    def fill_footnote_menu(self, menu: QMenu, cursor):
+        """Puts Edit and Remove at the top of the right-click menu of a footnote."""
+        if not self._markdown_chapter():
+            return
+        text = self.editor.toPlainText()
+        at = cursor.position()
+        pos = _py_index(text, at)
+        if not formatting.footnote_at(text, pos, pos):
+            return
+        first = menu.actions()[0] if menu.actions() else None
+        for name, run in (
+            ("Edit Footnote…", self.edit_footnote),
+            ("Remove Footnote", self.remove_footnote),
+        ):
+            act = QAction(name, menu)
+            act.triggered.connect(lambda _c=False, fn=run: (self._put_cursor(at), fn()))
+            menu.insertAction(first, act)
+        menu.insertSeparator(first)
 
     def _apply_edit(self, old: str, edit: formatting.Edit, focus: bool = True, join: bool = False):
         """Replaces only the part that changed, as one step for the editor's undo."""
@@ -1815,6 +1877,7 @@ class MainWindow(QMainWindow):
             self.editor.setFocus()
         self.refresh_heading_button()
         self.refresh_picture_bar()
+        self.refresh_footnote_bar()
 
     # ---- Pictures ---------------------------------------------------------------------------
 

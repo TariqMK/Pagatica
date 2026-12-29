@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QFont, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -64,6 +64,60 @@ class TextDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+
+class FootnoteDialog(QDialog):
+    """Asks for a new note, or shows one to change or remove. uses: how many numbers in the text
+    lead to it, or None for a new note."""
+
+    def __init__(self, note: str = "", uses: int | None = None, parent=None):
+        super().__init__(parent)
+        editing = uses is not None
+        self.remove = False
+        self.setWindowTitle("Edit Footnote" if editing else "Insert Footnote")
+        self.resize(440, 240)
+        layout = QVBoxLayout(self)
+        label = QLabel("Note:")
+        layout.addWidget(label)
+        self.field = QPlainTextEdit(note)
+        self.field.setTabChangesFocus(True)
+        self.field.moveCursor(self.field.textCursor().MoveOperation.End)
+        label.setBuddy(self.field)
+        layout.addWidget(self.field)
+        if editing and uses > 1:
+            layout.addWidget(
+                _detail(f"{uses} numbers in the text lead to this note. Remove takes them all out.")
+            )
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        self.save_button = buttons.addButton(
+            "Save" if editing else "Insert", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.save_button.setDefault(True)
+        self.remove_button = None
+        if editing:
+            self.remove_button = buttons.addButton(
+                "Remove", QDialogButtonBox.ButtonRole.DestructiveRole
+            )
+            self.remove_button.setToolTip("Remove the note and its number in the text")
+            self.remove_button.clicked.connect(self._on_remove)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        # Return starts a new paragraph in the field.
+        QShortcut(QKeySequence("Ctrl+Return"), self, self.save_button.click)
+        self.field.textChanged.connect(self._refresh)
+        self._refresh()
+        self.field.setFocus()
+
+    def note(self) -> str:
+        return self.field.toPlainText()
+
+    def _refresh(self):
+        self.save_button.setEnabled(bool(self.note().strip()))
+
+    def _on_remove(self):
+        self.remove = True
+        self.accept()
 
 
 class AboutDialog(QDialog):

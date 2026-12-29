@@ -150,6 +150,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     _emphasis = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(\*|_)(?=\S)(.+?)(?<=\S)\3")
     _link = re.compile(r"!?\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?")
     _quote = re.compile(r"^>\s?")
+    _footnote = re.compile(r"\[\^([^\]]+)\]")
 
     def __init__(self, document, enabled: bool = True):
         super().__init__(document)
@@ -164,6 +165,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             self.setCurrentBlockState(int(inside != fence))
             fenced = inside or fence
             self._markup(text)
+            if not fenced:
+                self._footnotes(text)
         else:
             self.setCurrentBlockState(0)
         if self.right and text and not fenced:
@@ -182,6 +185,21 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
                 fmt.setUnderlineColor(colour)
                 self.setFormat(i, 1, fmt)
+
+    def _footnotes(self, text: str):
+        """Small and raised like the number in the book: gold, with faded brackets."""
+        for m in self._footnote.finditer(text):
+            start = len(text[: m.start()].encode("utf-16-le")) // 2  # As Qt counts
+            length = len(m[1].encode("utf-16-le")) // 2
+            for at, count, colour in (
+                (start, 2, theme.markup_color()),
+                (start + 2, length, QColor(theme.colors().accent_ink)),
+                (start + 2 + length, 1, theme.markup_color()),
+            ):
+                fmt = self.format(at)
+                fmt.setForeground(colour)
+                fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSuperScript)
+                self.setFormat(at, count, fmt)
 
     def _markup(self, text: str):
         muted = QTextCharFormat()
