@@ -86,7 +86,7 @@ from ..styles import (
     preview_css,
     preview_heading_px,
 )
-from . import theme
+from . import plain_cover, theme
 from .cards import (
     CHAPTER_EXCERPT,
     CHAPTER_GROUP,
@@ -116,6 +116,7 @@ from .widgets import (
     CHAPTER_ID,
     CHAPTER_WORDS,
     ChapterEditor,
+    ColourDot,
     CoverView,
     FormatBar,
     MarkdownHighlighter,
@@ -1134,6 +1135,19 @@ class MainWindow(QMainWindow):
         self.big_cover = CoverView(160, 240, pages=True)
         dv.addWidget(self.big_cover, 0, Qt.AlignmentFlag.AlignHCenter)
         dv.addSpacing(12)
+        self.cover_colours = QWidget()  # Only for the plain cover
+        dots = QHBoxLayout(self.cover_colours)
+        dots.setContentsMargins(0, 0, 0, 4)
+        dots.setSpacing(3)
+        dots.addStretch()
+        self.cover_colour_group = QButtonGroup(self)
+        for key, look in plain_cover.COLOURS.items():
+            dot = ColourDot(key, look)
+            self.cover_colour_group.addButton(dot)
+            dots.addWidget(dot)
+        dots.addStretch()
+        self.cover_colour_group.buttonClicked.connect(lambda dot: self.set_cover_colour(dot.key))
+        dv.addWidget(self.cover_colours)
         buttons = QHBoxLayout()
         buttons.addStretch()
         choose = QPushButton("Choose Cover…")
@@ -2265,10 +2279,14 @@ class MainWindow(QMainWindow):
         self.strip_cover.set_book(b)
         self.big_cover.set_book(b)
         self.remove_cover_button.setEnabled(b.cover is not None)
+        self.cover_colours.setVisible(b.cover is None)
+        look = plain_cover.colour(b)
+        for dot in self.cover_colour_group.buttons():
+            dot.setChecked(dot.look is look)
         if b.cover is None:
             self.cover_info.setText(
-                "Plain cover made from the book details. To use your own, choose a JPEG or PNG, "
-                "ideally 1600 × 2560 px."
+                f"Plain cover in {look.name}, made from the book details. To use your own, choose "
+                "a JPEG or PNG, ideally 1600 × 2560 px."
             )
         elif not b.cover.is_file():
             self.cover_info.setText(f"{b.cover.name} can't be found. Choose the cover again.")
@@ -2800,6 +2818,13 @@ class MainWindow(QMainWindow):
         self.remember_folder(path)
         self.book.cover = path
         log.info("Cover set: %s", path)
+        self.refresh_cover()
+        self.set_dirty()
+
+    def set_cover_colour(self, key: str):
+        if key == self.book.cover_colour:
+            return
+        self.book.cover_colour = key
         self.refresh_cover()
         self.set_dirty()
 

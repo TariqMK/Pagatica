@@ -3,7 +3,7 @@ The window shows it and the EPUB carries it, so both come from here."""
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QBuffer, QIODevice, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
@@ -13,14 +13,35 @@ from ..check import RECOMMENDED_COVER
 from ..matter import author_names
 from . import theme
 
-# The same in dark mode: the cover belongs to the book, not to the window.
-CLOTH = "#e9e4da"
-INK = "#2b2722"
+
+@dataclass(frozen=True)
+class Colour:
+    name: str
+    cloth: str
+    ink: str  # At least 4.5 : 1 on the cloth
+
+
+# The same in dark mode: the cover belongs to the book, not to the window. The first is the default.
+COLOURS = {
+    "": Colour("Linen", "#e9e4da", "#2b2722"),
+    "blush": Colour("Blush", "#e2c3b7", "#3a2420"),
+    "mustard": Colour("Mustard", "#cfa24a", "#2b2010"),
+    "terracotta": Colour("Terracotta", "#a4482f", "#fdf1e6"),
+    "burgundy": Colour("Burgundy", "#5b1f2c", "#f3e4d8"),
+    "forest": Colour("Forest", "#24422f", "#ece6d4"),
+    "navy": Colour("Navy", "#1f3249", "#ece6d8"),
+    "charcoal": Colour("Charcoal", "#2b2b2e", "#e9e4da"),
+}
 FONT = "literata"  # Bundled, so the cover looks the same on every system
 
 _CENTRED = Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap
 _TOP = _CENTRED | Qt.AlignmentFlag.AlignTop
 _BOTTOM = _CENTRED | Qt.AlignmentFlag.AlignBottom
+
+
+def colour(book: Book) -> Colour:
+    """The book's colour, or the default for one that this version doesn't know."""
+    return COLOURS.get(book.cover_colour, COLOURS[""])
 
 
 def paint(p: QPainter, cover: QRectF, book: Book, spine: float = 0) -> None:
@@ -45,8 +66,9 @@ def paint(p: QPainter, cover: QRectF, book: Book, spine: float = 0) -> None:
                 return used
             size *= 0.92
 
-    p.fillRect(cover, QColor(CLOTH))
-    p.setPen(QColor(INK))
+    look = colour(book)
+    p.fillRect(cover, QColor(look.cloth))
+    p.setPen(QColor(look.ink))
     inner = cover.adjusted(spine + w * 0.09, h * 0.16, -w * 0.09, -h * 0.09)
 
     room = QRectF(inner.topLeft(), inner.size())
@@ -65,7 +87,7 @@ def paint(p: QPainter, cover: QRectF, book: Book, spine: float = 0) -> None:
 
     rule = QRectF(0, bottom + h * 0.05, w * 0.2, max(1.0, w * 0.005))
     rule.moveLeft(inner.center().x() - rule.width() / 2)
-    p.fillRect(rule, QColor(INK))
+    p.fillRect(rule, QColor(look.ink))
 
     # Names stay whole: a line breaks only between them
     authors = author_names(replace(book, author=book.author.replace(" ", "\u00a0")))

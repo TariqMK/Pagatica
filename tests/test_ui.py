@@ -382,7 +382,7 @@ def test_plain_cover_keeps_long_words_inside(qapp):
 
     image = QImage.fromData(plain_cover.png(Book(title="W" * 60, author="M" * 90)))
     edges = {image.pixelColor(x, y).name() for x in (60, 1560) for y in range(0, 2560, 4)}
-    assert edges == {QColor(plain_cover.CLOTH).name()}
+    assert edges == {QColor(plain_cover.COLOURS[""].cloth).name()}
 
 
 def test_the_button_for_hidden_formatting_has_room_for_its_arrow(window, qapp):
@@ -510,3 +510,61 @@ def test_the_footnote_line_scrolls_with_the_text(window, qapp):
             [y] = editor.note_lines()
             seen.add(round(top - y))
     assert len(seen) == 1
+
+
+def contrast(a: str, b: str) -> float:
+    from PySide6.QtGui import QColor
+
+    def light(name):
+        parts = [
+            v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+            for v in QColor(name).getRgbF()[:3]
+        ]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+    low, high = sorted((light(a), light(b)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_every_cover_colour_is_drawn_and_can_be_read(qapp):
+    from PySide6.QtGui import QImage
+
+    from pagatica.ui import plain_cover
+
+    for key, look in plain_cover.COLOURS.items():
+        image = QImage.fromData(plain_cover.png(Book(title="Harbour", cover_colour=key)))
+        assert image.pixelColor(5, 5).name() == look.cloth
+        assert contrast(look.cloth, look.ink) >= 4.5, look.name
+    unknown = plain_cover.png(Book(title="Harbour", cover_colour="from a newer version"))
+    assert unknown == plain_cover.png(Book(title="Harbour"))
+
+
+def test_choosing_a_cover_colour(window, tmp_path):
+    from PySide6.QtGui import QImage
+
+    from pagatica.book import load_project, save_project
+
+    window.load_book(Book(title="T", chapters=[Chapter("One", "text")]), None)
+    dots = {d.key: d for d in window.cover_colour_group.buttons()}
+    assert dots[""].isChecked() and not window.isWindowModified()
+    before = window.big_cover.grab().toImage()
+    dots["navy"].click()
+    assert window.book.cover_colour == "navy" and window.isWindowModified()
+    assert window.big_cover.grab().toImage() != before
+    assert "Navy" in window.cover_info.text()
+
+    path = tmp_path / "b.pagatica"
+    save_project(window.book, path)
+    window.load_book(Book(title="Other"), None)
+    assert dots[""].isChecked()
+    window.load_book(load_project(path), path)
+    assert dots["navy"].isChecked() and not window.isWindowModified()
+
+    # A cover picture has its own colours. The choice comes back when the picture goes.
+    picture = QImage(1600, 2560, QImage.Format.Format_RGB32)
+    picture.save(str(tmp_path / "c.png"))
+    window.book.cover = tmp_path / "c.png"
+    window.refresh_cover()
+    assert window.cover_colours.isHidden()
+    window.remove_cover()
+    assert not window.cover_colours.isHidden() and dots["navy"].isChecked()

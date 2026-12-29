@@ -88,7 +88,7 @@ The **Contents** page lists your sections and chapters as links and follows ever
 
 **Publish** holds the cover, the book details and the export. Set the title, the subtitle, the authors, the language, the publisher and the description that readers show. The summary lists what goes in the file before you export.
 
-A book without a cover picture gets a plain cover with its title, subtitle and authors. Books in Arabic, Hebrew, Urdu and other right-to-left languages turn their pages from right to left.
+A book without a cover picture gets a plain cover with its title, subtitle and authors, in one of eight colours. Books in Arabic, Hebrew, Urdu and other right-to-left languages turn their pages from right to left.
 
 ## Privacy
 
@@ -159,7 +159,7 @@ Nothing else is left on your computer. Your `.pagatica` projects and `.epub` boo
 3. Select **Design**. Select a reading style and a font. Adjust the layout if you want to.
 4. Select **Check**. Fix any problems in the report.
 5. Select **Publish**. Enter the title and the author. Enter a subtitle if the book has one.
-6. To use your own cover, select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px. If you choose none, Pagatica makes a plain cover from the book details.
+6. To use your own cover, select **Choose Cover…** and choose a JPEG or PNG picture, ideally 1600 × 2560 px. If you choose none, Pagatica makes a plain cover from the book details. Select a colour below the cover to change it: **Linen**, **Blush**, **Mustard**, **Terracotta**, **Burgundy**, **Forest**, **Navy** or **Charcoal**.
 7. Select **Export EPUB…**. Choose where to save the book.
 
 > [!TIP]

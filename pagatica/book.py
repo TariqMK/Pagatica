@@ -61,6 +61,7 @@ class Book:
     publisher: str = ""
     description: str = ""
     cover: Path | None = None
+    cover_colour: str = ""  # A key from plain_cover.COLOURS, for a book without a cover picture
     style: str = "classic"
     font: str = ""  # A key from fonts.FONTS; empty means the reader's default
     layout: dict[str, str] = field(default_factory=dict)  # Steps from styles.LAYOUT
@@ -200,6 +201,7 @@ def to_project_dict(book: Book, project_path: Path) -> dict:
             "publisher": book.publisher,
             "description": book.description,
             "cover": _rel(book.cover, root),
+            "cover_colour": book.cover_colour,
             "style": book.style,
             "font": book.font,
             "layout": book.layout,
@@ -245,6 +247,7 @@ def from_project_dict(data: object, project_path: Path) -> Book:
         publisher=text(meta, "publisher"),
         description=text(meta, "description"),
         cover=_abs(text(meta, "cover") or None, root),
+        cover_colour=text(meta, "cover_colour"),
         style=text(meta, "style", "classic") or "classic",
         font=text(meta, "font"),
         layout=clean_layout(meta.get("layout")),

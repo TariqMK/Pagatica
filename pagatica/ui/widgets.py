@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QTextFormat,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QComboBox,
     QFrame,
@@ -144,6 +145,43 @@ class CoverView(QWidget):
         p.setPen(edge)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
+
+
+class ColourDot(QAbstractButton):
+    """One colour of the plain cover. A ring marks the chosen one."""
+
+    def __init__(self, key: str, look: plain_cover.Colour, parent=None):
+        super().__init__(parent)
+        self.key, self.look = key, look
+        self.setCheckable(True)
+        self.setFixedSize(26, 26)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(look.name)
+        self.setAccessibleName(f"{look.name} cover")
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c = theme.colors()
+        centre = QPointF(self.width() / 2, self.height() / 2)
+        p.setPen(QPen(QColor(128, 128, 128, 110), 1))  # Shows the edge on light and dark
+        p.setBrush(QColor(self.look.cloth))
+        p.drawEllipse(centre, 8.5, 8.5)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.isChecked():
+            p.setPen(QPen(QColor(c.ink), 1.5))
+            p.drawEllipse(centre, 11.5, 11.5)
+        elif self.hasFocus() or self.underMouse():
+            p.setPen(QPen(QColor(c.muted), 1))
+            p.drawEllipse(centre, 11.5, 11.5)
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.update()
 
 
 def _units(text: str) -> int:
