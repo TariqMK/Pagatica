@@ -345,6 +345,15 @@ def wait(qapp, ms):
         qapp.processEvents()
 
 
+def test_the_preview_shows_every_letter_after_emoji(window, folder, qapp):
+    lines = ["Start 😀 plain.", "Hello 😀😀😀 there friend.", "One 😀 *two* 👩‍👩‍👧 three", "Last."]
+    open_book(window, folder, "\n\n".join(lines))
+    window.refresh_preview()
+    wait(qapp, 100)
+    shown = window.page.toPlainText().splitlines()
+    assert shown[-4:] == [line.replace("*", "") for line in lines]
+
+
 @pytest.fixture
 def long_chapter(window, folder, qapp):
     """A chapter with a scroll bar, which comes and goes each time the page is drawn."""

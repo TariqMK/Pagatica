@@ -476,9 +476,10 @@ class PageView(QTextBrowser):
             for m in reversed(list(MARK.finditer(block.text()))):
                 self._paragraphs.append((block.blockNumber(), int(m[1]), bool(m[2])))
                 cur = QTextCursor(block)
-                start = m.start() - (m.start() > 0 and block.text()[m.start() - 1] == " ")
-                cur.setPosition(block.position() + start)
-                cur.setPosition(block.position() + m.end(), cur.MoveMode.KeepAnchor)
+                text = block.text()
+                start = m.start() - (m.start() > 0 and text[m.start() - 1] == " ")
+                cur.setPosition(block.position() + _units(text[:start]))
+                cur.setPosition(block.position() + _units(text[: m.end()]), cur.MoveMode.KeepAnchor)
                 cur.removeSelectedText()
             block = block.next()
 
