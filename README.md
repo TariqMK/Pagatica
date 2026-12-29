@@ -200,6 +200,8 @@ Select the text, then select a button in the formatting bar or an item in the **
 
 **Quote** has a button and a menu item but no shortcut. To open the book details in **Publish** from the keyboard, press Ctrl+Shift+D (⇧⌘D on macOS).
 
+In a narrow window, some buttons do not fit in the formatting bar. Select **»** at the end of the bar to see them.
+
 To hide the reader while you write, select **View > Show Preview While Writing**.
 
 > [!NOTE]
