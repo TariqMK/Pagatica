@@ -3,7 +3,7 @@
 import subprocess
 import sys
 
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QToolButton
 
 from pagatica.book import Book, Chapter
 from pagatica.check import ERROR, Issue
@@ -383,3 +383,42 @@ def test_plain_cover_keeps_long_words_inside(qapp):
     image = QImage.fromData(plain_cover.png(Book(title="W" * 60, author="M" * 90)))
     edges = {image.pixelColor(x, y).name() for x in (60, 1560) for y in range(0, 2560, 4)}
     assert edges == {QColor(plain_cover.CLOTH).name()}
+
+
+def test_the_button_for_hidden_formatting_has_room_for_its_arrow(window, qapp):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.show()
+    bar = window.format_bar
+    more = bar.findChild(QToolButton, "qt_toolbar_ext_button")
+    for look in ("light", "dark"):  # A new style must not take the room away
+        window.set_appearance(look)
+        window.resize(window.minimumSize())
+        qapp.processEvents()
+        assert more.isVisible()
+        assert more.width() >= 24 and bar.rect().contains(more.geometry())
+        shown = [bar.widgetForAction(a) for a in bar.actions()]
+        for width in range(window.minimumWidth(), 1300, 7):
+            window.resize(width, 700)
+            qapp.processEvents()
+            if more.isVisible():
+                assert bar.rect().contains(more.geometry())
+                over = [w for w in shown if w.geometry().intersects(more.geometry())]
+                assert not any(w.isVisible() for w in over), width
+        window.resize(window.minimumSize())
+        qapp.processEvents()
+        assert window.link_action in more.menu().actions()  # What is hidden is in its menu
+        # The arrow itself, drawn on the plain bar
+        img = more.grab().toImage()
+        plain = img.pixelColor(2, 2)
+        columns = [
+            x
+            for x in range(img.width())
+            if any(
+                abs(img.pixelColor(x, y).lightness() - plain.lightness()) > 60
+                for y in range(img.height())
+            )
+        ]
+        assert (columns[-1] - columns[0]) / img.devicePixelRatio() >= 8
+        window.resize(1400, 800)
+        qapp.processEvents()
+        assert not more.isVisible()

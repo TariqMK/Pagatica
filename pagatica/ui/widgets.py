@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
     QFrame,
     QPlainTextEdit,
     QTextBrowser,
+    QToolBar,
+    QToolButton,
     QWidget,
 )
 
@@ -147,6 +149,32 @@ class CoverView(QWidget):
 def _units(text: str) -> int:
     """The length as Qt counts it: an emoji is two."""
     return len(text) + sum(ch > "\uffff" for ch in text)
+
+
+class FormatBar(QToolBar):
+    """A toolbar whose button for what doesn't fit is as wide as the others.
+
+    Qt makes that button 12 to 16 pixels wide, which leaves its arrow next to no room."""
+
+    MORE = 26
+    more: QToolButton | None = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.more = self.findChild(QToolButton, "qt_toolbar_ext_button")
+        self.more.setToolTip("More formatting")
+
+    def event(self, event):
+        done = super().event(event)
+        if self.more is None:  # Still being made
+            return done
+        # Qt makes room for its own narrow size only. The margin keeps the rest free.
+        room = max(0, self.MORE - self.more.sizeHint().width())
+        if self.layout().contentsMargins().right() != room:  # Each new style resets it
+            self.layout().setContentsMargins(0, 0, room, 0)
+        if self.more.x() != self.width() - self.MORE:  # Qt puts it partly outside the bar
+            self.more.setGeometry(self.width() - self.MORE, 0, self.MORE, self.height())
+        return done
 
 
 class MarkdownHighlighter(QSyntaxHighlighter):

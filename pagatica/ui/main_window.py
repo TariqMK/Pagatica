@@ -117,6 +117,7 @@ from .widgets import (
     CHAPTER_WORDS,
     ChapterEditor,
     CoverView,
+    FormatBar,
     MarkdownHighlighter,
     PageView,
     StillCombo,
@@ -847,7 +848,7 @@ class MainWindow(QMainWindow):
         return card
 
     def _build_format_bar(self) -> QToolBar:
-        bar = QToolBar("Format", objectName="formatBar")
+        bar = FormatBar("Format", objectName="formatBar")
         bar.setIconSize(QSize(16, 16))
         bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
@@ -1407,6 +1408,7 @@ class MainWindow(QMainWindow):
             #formatBar QToolButton:pressed, #formatBar QToolButton:checked {{
                 background: {tool_down}; }}
             #formatBar QToolButton:disabled {{ background: transparent; color: {c.muted}; }}
+            #formatBar #qt_toolbar_ext_button {{ padding: 0; min-width: {FormatBar.MORE - 2}px; }}
             #formatBar::separator {{ background: {c.hair}; width: 1px; margin: 4px 6px; }}
             #headingButton {{ padding: 4px 8px; background: {c.seg}; }}
             #headingButton::menu-indicator {{ image: none; width: 0; }}
@@ -1467,6 +1469,7 @@ class MainWindow(QMainWindow):
         ):
             action.setIcon(theme.icon(action.data(), c.ink2))
         self.heading_button.setIcon(theme.icon("heading", c.ink2, size=16))
+        self.format_bar.more.setIcon(theme.icon("chevrons-right", c.ink2, size=16))
         self.add_tile.setIcon(self.add_action.icon())
         self.import_tile.setIcon(self.import_action.icon())
         self.page_tile.setIcon(theme.icon("book-open", c.ink2))
