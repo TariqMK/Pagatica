@@ -42,6 +42,39 @@ def test_footnote_ids_have_no_colons():
     assert 'id="fn-1"' in out and "fn:1" not in out
 
 
+EPUB = "{http://www.idpf.org/2007/ops}type"
+
+
+def test_footnotes_are_tagged_for_pop_ups_and_numbered_in_reading_order():
+    md = "A[^b] c[^a] d[^b]\n\n[^a]: Last\n\n[^b]: First\n\n    - item\n\n* * *\n\nEnd"
+    out = body(Chapter("One", md))
+    root = ET.fromstring(
+        '<div xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+        f"{out.html}</div>"
+    )
+    x = "{http://www.w3.org/1999/xhtml}"
+    refs = [a for a in root.iter(x + "a") if a.get(EPUB) == "noteref"]
+    assert [(a.text, a.get("href")) for a in refs] == [
+        ("1", "#fn-b"), ("2", "#fn-a"), ("1", "#fn-b")
+    ]  # fmt: skip
+    notes = [n for n in root.iter(x + "aside") if n.get(EPUB) == "footnote"]
+    assert [n.get("id") for n in notes] == ["fn-b", "fn-a"]
+    assert "".join(notes[0].itertext()).split()[:3] == ["1.", "First", "item"]
+    assert out.html.count("<hr/>") == 1  # Only the scene break
+    assert out.notes == []
+
+
+def test_footnote_without_a_number_in_the_text_is_kept_and_reported():
+    out = body(Chapter("One", "Text\n\n[^1]: Note"))
+    assert "Note" in out.html and "#fnref-1" not in out.html
+    assert out.notes == ["Footnote [^1] has no number in the text."]
+
+
+def test_footnote_line_in_the_preview_is_not_a_scene_break():
+    out = body(Chapter("One", "Text[^1]\n\n[^1]: Note"), preview=True).html
+    assert "<hr/>" not in out and '<a name="fn-1">' in out and "<aside" not in out
+
+
 def test_links_between_imported_files_point_to_chapters():
     ch = Chapter(
         "One", "[next](02-tide.md#top) [web](https://example.org) [bad](js:x) [lost](missing.md)"

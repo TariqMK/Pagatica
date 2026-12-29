@@ -27,7 +27,7 @@ A section holds the chapters that follow it, such as the chapters of **Part One*
 
 ### Format without typing Markdown
 
-Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, headings, quotes, lists, scene breaks and links. Pagatica writes the Markdown for you, so the file stays plain text.
+Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, headings, quotes, lists, scene breaks, links and footnotes. Pagatica writes the Markdown for you, so the file stays plain text.
 
 ### See the chapter on a reader as you type
 
@@ -190,6 +190,7 @@ Select the text, then select a button in the formatting bar or an item in the **
 | Numbered list | Ctrl+Shift+7 | ⇧⌘7 |
 | Scene break | Ctrl+Shift+Enter | ⇧⌘Return |
 | Link | Ctrl+K | ⌘K |
+| Footnote | Ctrl+Alt+F | ⌥⌘F |
 | Picture | Ctrl+Shift+P | ⇧⌘P |
 | Find and replace | Ctrl+F | ⌘F |
 
@@ -199,6 +200,19 @@ To hide the reader while you write, select **View > Show Preview While Writing**
 
 > [!NOTE]
 > The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
+
+### Add a footnote
+
+1. Put the cursor on the word, or select the text, that the note belongs to.
+2. Select the footnote button (**x²**) in the formatting bar, or **Format > Footnote…**.
+3. Type the note, then select **OK**.
+
+Pagatica puts a mark such as `[^1]` in the text and the note at the end of the chapter. To change the note, edit it there. To remove a footnote, delete both the mark and the note.
+
+The book numbers the notes of each chapter in reading order, so a number can differ from the one in the mark. In the reader, select a number to go to its note, and **↩︎** to go back.
+
+> [!NOTE]
+> An EPUB has no fixed pages, so a note cannot stay at the bottom of a page. The book marks each note for a pop-up. An app without pop-ups goes to the note at the end of the chapter.
 
 ### Add and place a picture
 
@@ -294,7 +308,7 @@ These pages have no chapter number. A book has one of each. If the page is alrea
 | `![A lighthouse](pictures/lens.png)` | The picture, from a folder next to the chapter file |
 | `![A lighthouse](lens.png "Caption"){.picture .left width=40%}` | The picture on the left, at 40% of the text width, with a caption |
 | `[the next chapter](02-the-lamp-room.md)` | A link to that chapter |
-| `Text[^1]` and `[^1]: The note.` | A footnote |
+| `Text[^1]` and, on its own line, `[^1]: The note.` | A footnote |
 
 Text files have no formatting. A blank line starts a new paragraph, and `* * *` on its own line is a scene break.
 

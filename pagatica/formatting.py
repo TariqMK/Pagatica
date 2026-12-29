@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from itertools import count
 
 BOLD, ITALIC = "bold", "italic"
 SCENE_BREAK = "* * *"
@@ -203,7 +204,7 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
     return Edit(result, a + len(lead), a + len(lead) + len(block))
 
 
-# ---- Scene breaks and links ---------------------------------------------------------------------
+# ---- Scene breaks, links and footnotes ----------------------------------------------------------
 
 
 def insert_scene_break(text: str, start: int, end: int) -> Edit:
@@ -225,3 +226,27 @@ def insert_link(text: str, start: int, end: int, url: str) -> Edit:
     link = f"[{label}]({url.replace(' ', '%20')})"
     result = text[:start] + link + text[end:]
     return Edit(result, start + len(link), start + len(link))
+
+
+def insert_footnote(text: str, start: int, end: int, note: str) -> Edit:
+    """Puts a footnote's number after the selection, or after the word at the cursor, and the
+    note itself at the end of the chapter. The book numbers the notes in reading order, so the
+    number here only has to be free."""
+    paragraphs = [line.strip() for line in note.splitlines() if line.strip()]
+    if not paragraphs:
+        return Edit(text, start, end)
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    if start == end:
+        while 0 < end < len(text) and _is_word(text[end - 1]) and _is_word(text[end]):
+            end += 1
+    line_start = text.rfind("\n", 0, end) + 1
+    end = max(end, line_start + _PREFIX.match(text[line_start:].split("\n", 1)[0]).end())
+    used = set(re.findall(r"\[\^([^\]]*)\]", text))
+    number = next(n for n in count(1) if str(n) not in used)
+    mark = f"[^{number}]"
+    body = (text[:end] + mark + text[end:]).rstrip()
+    # Later paragraphs of a note are indented, or Markdown takes them for the chapter's own.
+    result = f"{body}\n\n{mark}: " + "\n\n    ".join(paragraphs) + "\n"
+    pos = end + len(mark)
+    return Edit(result, pos, pos)

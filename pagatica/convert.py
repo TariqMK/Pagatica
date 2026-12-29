@@ -291,10 +291,68 @@ def _place_pictures(body: str, preview_width: int | None) -> str:
     return "".join(out)
 
 
+_NOTES = re.compile(r'<div class="footnote">\s*<hr/>\s*<ol>(.*?)</ol>\s*</div>', re.S)
+_NOTE = re.compile(r'<li id="(fn-[^"]*)">')
+_NOTE_REF = re.compile(r'<a class="footnote-ref" ')
+_BACKLINK = re.compile(
+    r'(?:&#160;|\xa0)?<a class="footnote-backref" href="#([^"]*)"[^>]*>[^<]*</a>'
+)
+
+
+def _mark_footnotes(body: str, preview: bool, warnings: list[str]) -> str:
+    """Tags footnotes so that reading apps can show them in a pop-up.
+
+    Each note is an <aside>, which such apps leave out of the page. So the number and the line
+    above the notes are inside the asides, and nothing stays behind without them.
+    """
+    m = _NOTES.search(body)
+    if not m:
+        return body
+    _before, *parts = _NOTE.split(m[1])
+    notes = []
+    for i in range(0, len(parts), 2):
+        at, note = parts[i], parts[i + 1].strip().removesuffix("</li>").strip()
+        number = i // 2 + 1
+        if f'href="#{at}"' not in body:
+            label = html.unescape(at.removeprefix("fn-"))
+            warnings.append(f"Footnote [^{label}] has no number in the text.")
+            note = _BACKLINK.sub("", note).replace("<p></p>", "")
+        elif not preview:
+            note = note.replace(
+                '<a class="footnote-backref" ', '<a class="footnote-backref" role="doc-backlink" '
+            )
+        lead = f'<span class="note-number">{number}.</span> '
+        note, found = re.subn(r"^<p(?: class=\"first\")?>", f'<p class="first">{lead}', note)
+        if not found:
+            note = f'<p class="first">{lead}</p>\n{note}'
+        if preview:  # Qt finds a place in the page by the name of a link
+            note = note.replace('<p class="first">', f'<p class="first"><a name="{at}"></a>', 1)
+            notes.append(note)
+        else:
+            first = " first-note" if number == 1 else ""
+            notes.append(
+                f'<aside epub:type="footnote" role="doc-footnote" class="footnote{first}" '
+                f'id="{at}">\n{note}\n</aside>'
+            )
+    inner = "\n".join(notes)
+    if preview:  # With a class the line isn't taken for a scene break
+        return f'{body[: m.start()]}<hr class="notes"/>\n{inner}{body[m.end() :]}'
+    body = f"{body[: m.start()]}{inner}{body[m.end() :]}"
+    return _NOTE_REF.sub('<a class="footnote-ref" epub:type="noteref" role="doc-noteref" ', body)
+
+
 def _markdown_to_html(text: str) -> str:
     md = markdown.Markdown(
         extensions=["extra", "sane_lists", "smarty"],
-        extension_configs={"extra": {"footnotes": {"SEPARATOR": "-", "BACKLINK_TEXT": "↩︎"}}},
+        extension_configs={
+            "extra": {
+                "footnotes": {
+                    "SEPARATOR": "-",
+                    "BACKLINK_TEXT": "↩︎",
+                    "USE_DEFINITION_ORDER": False,  # Numbered as they come in the text
+                }
+            }
+        },
         output_format="xhtml",
     )
     return md.convert(text)
@@ -434,6 +492,8 @@ def chapter_body(
     title = chapter.title.strip()
     writer.feed(raw)
     body = _place_pictures(writer.close_all().strip(), preview_width if preview else None)
+    if chapter.format == MARKDOWN:
+        body = _mark_footnotes(body, preview, notes)
     page = matter.page_of(chapter)
     if page and page.centred and preview:
         centre = 'style="text-align: center"'  # Wins over the book's own alignment

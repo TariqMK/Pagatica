@@ -179,7 +179,9 @@ if out.is_file():
         check("Every page is well-formed XHTML", xhtml_ok)
         ch1 = zf.read("OEBPS/ch001.xhtml").decode()
         check("Link between files points to the chapter", 'href="ch002.xhtml"' in ch1)
-        check("Footnote kept", 'id="fn-1"' in ch1)
+        check(
+            "Footnote kept, tagged for pop-ups", 'id="fn-1"' in ch1 and 'epub:type="noteref"' in ch1
+        )
         ch3 = zf.read("OEBPS/ch003.xhtml").decode()
         check(
             "Plain text escaped and split into paragraphs",

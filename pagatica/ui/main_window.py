@@ -461,6 +461,7 @@ class MainWindow(QMainWindow):
             "separator-horizontal",
         )
         self.link_action = a("Link…", self.insert_link, "Ctrl+K", "link")
+        self.footnote_action = a("Footnote…", self.insert_footnote, "Ctrl+Alt+F", "superscript")
         self.picture_action = a("Picture…", self.insert_picture, "Ctrl+Shift+P", "image")
         self.format_actions = [
             self.bold_action,
@@ -471,6 +472,7 @@ class MainWindow(QMainWindow):
             self.numbers_action,
             self.break_action,
             self.link_action,
+            self.footnote_action,
             self.picture_action,
         ]
         for act in self.format_actions:
@@ -505,7 +507,9 @@ class MainWindow(QMainWindow):
         fmt.addSeparator()
         fmt.addActions([self.quote_action, self.bullets_action, self.numbers_action])
         fmt.addSeparator()
-        fmt.addActions([self.break_action, self.link_action, self.picture_action])
+        fmt.addActions(
+            [self.break_action, self.link_action, self.footnote_action, self.picture_action]
+        )
 
         book = bar.addMenu("&Book")
         book.addActions([self.details_action, self.add_action])
@@ -834,7 +838,9 @@ class MainWindow(QMainWindow):
         bar.addSeparator()
         bar.addActions([self.quote_action, self.bullets_action, self.numbers_action])
         bar.addSeparator()
-        bar.addActions([self.break_action, self.link_action, self.picture_action])
+        bar.addActions(
+            [self.break_action, self.link_action, self.footnote_action, self.picture_action]
+        )
         return bar
 
     def _build_empty(self) -> QWidget:
@@ -1773,6 +1779,15 @@ class MainWindow(QMainWindow):
             self._apply_edit(text, formatting.insert_link(text, start, end, url))
         self.editor.setFocus()
 
+    def insert_footnote(self):
+        if not self._markdown_chapter():
+            return
+        text, start, end = self._selection()
+        note, ok = QInputDialog.getMultiLineText(self, "Insert Footnote", "Note:")
+        if ok and note.strip():
+            self._apply_edit(text, formatting.insert_footnote(text, start, end, note))
+        self.editor.setFocus()
+
     def _apply_edit(self, old: str, edit: formatting.Edit, focus: bool = True, join: bool = False):
         """Replaces only the part that changed, as one step for the editor's undo."""
         new = edit.text
@@ -1952,7 +1967,10 @@ class MainWindow(QMainWindow):
 
     def on_preview_link(self, url: QUrl):
         """A click on a picture in the preview selects it in the text, with its controls. A click
-        in the Contents page opens that chapter."""
+        in the Contents page opens that chapter. A footnote's number leads to the note and back."""
+        if url.hasFragment() and not url.scheme() and not url.path():
+            self.page.scrollToAnchor(url.fragment())
+            return
         if url.scheme() == "chapter":
             self.select_chapter(url.path())
             return

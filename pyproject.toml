@@ -14,7 +14,7 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [
     "PySide6-Essentials>=6.8",
-    "markdown>=3.7",
+    "markdown>=3.10.1",
     # Checks HTTPS certificates with the operating system's own verifier (update check).
     "truststore>=0.10",
     # Spell check. Imported as hunspell.

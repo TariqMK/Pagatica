@@ -1,12 +1,14 @@
 """Tests for the formatting buttons' Markdown edits."""
 
 import markdown
+from PySide6.QtCore import QUrl
 
 from pagatica.book import Book, Chapter
 from pagatica.formatting import (
     BOLD,
     ITALIC,
     heading_level,
+    insert_footnote,
     insert_link,
     insert_scene_break,
     set_heading,
@@ -79,6 +81,53 @@ def test_scene_break_and_link():
         "see [here](https://x.org) now"
     )
     assert insert_link("go ", 3, 3, "https://x.org").text == "go [https://x.org](https://x.org)"
+
+
+def test_footnote_goes_after_the_word_with_its_note_at_the_end():
+    e = insert_footnote("The lamp went out.\n\nNext.\n", 6, 6, "It was empty.")
+    assert e.text == "The lamp[^1] went out.\n\nNext.\n\n[^1]: It was empty.\n"
+    assert e.text[: e.end] == "The lamp[^1]"
+    # The selection's trailing space stays after the number, and the next free number is used.
+    e = insert_footnote(e.text, 0, 4, "One\n\nTwo")
+    assert e.text.startswith("The[^2] lamp[^1]")
+    assert e.text.endswith("[^1]: It was empty.\n\n[^2]: One\n\n    Two\n")
+
+
+def test_footnote_keeps_a_heading_and_ignores_an_empty_note():
+    assert insert_footnote("# Lamp", 0, 0, "x").text.startswith("# [^1]Lamp")
+    assert insert_footnote("Lamp", 4, 4, " \n ").text == "Lamp"
+    assert insert_footnote("", 0, 0, "x").text == "[^1]\n\n[^1]: x\n"
+
+
+def test_footnote_button_writes_the_note_and_undo_takes_it_out(window, monkeypatch):
+    window.load_book(Book(chapters=[Chapter("One", "Hi 😀 there")]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    window._put_cursor(11)
+    answers = iter([("", True), ("A note", False), ("A note", True)])
+    monkeypatch.setattr(
+        "pagatica.ui.main_window.QInputDialog.getMultiLineText", lambda *a, **k: next(answers)
+    )
+    window.footnote_action.trigger()
+    window.footnote_action.trigger()
+    assert window.book.chapters[0].text == "Hi 😀 there"
+    window.footnote_action.trigger()
+    assert window.book.chapters[0].text == "Hi 😀 there[^1]\n\n[^1]: A note\n"
+    window.editor.undo()
+    assert window.book.chapters[0].text == "Hi 😀 there"
+
+
+def test_footnote_number_in_the_preview_leads_to_the_note_and_back(window):
+    text = "Start[^1]\n\n" + "Line.\n\n" * 150 + "[^1]: A note"
+    window.load_book(Book(chapters=[Chapter("One", text)]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    window.show()
+    window.refresh_preview()
+    bar = window.page.verticalScrollBar()
+    bar.setValue(0)
+    window.page.anchorClicked.emit(QUrl("#fn-1"))
+    assert bar.value() > bar.maximum() * 0.8
+    window.page.anchorClicked.emit(QUrl("#fnref-1"))
+    assert bar.value() < bar.maximum() * 0.2
 
 
 def test_format_buttons_edit_the_open_chapter(window):

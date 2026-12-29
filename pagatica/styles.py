@@ -238,7 +238,11 @@ def epub_css(
         "table { border-collapse: collapse; margin: 1em 0; }\n"
         "th, td { border: 1px solid #999; padding: 0.2em 0.5em; }\n"
         "ul, ol { margin: 0.5em 0 0.9em 1.2em; padding: 0; }\n"
-        ".footnote { font-size: 0.85em; }\n"
+        "aside.footnote { font-size: 0.85em; }\n"
+        "aside.footnote p { margin: 0 0 0.4em 0; text-indent: 0; }\n"
+        "aside.first-note { clear: both; margin-top: 2.5em; padding-top: 0.8em; "
+        "border-top: 1px solid #999; }\n"
+        "a.footnote-ref, a.footnote-backref { text-decoration: none; }\n"
         "section.centred { text-align: center; margin-top: 25%; }\n"
         "section.centred p { text-indent: 0; margin: 0 0 1em 0; }\n"
         + (f"{centred} {{ text-align: center; }}\n" if centred else "")
