@@ -33,11 +33,12 @@ CHAPTERS = {
     "02-the-lamp-room.md": "# The lamp room\n\nThe stairs turned eleven times before they "
     "reached the glass. Ada counted them every night, the way her father had, and every night "
     "she lost count somewhere around the seventh turn and had to trust her legs for the rest.\n\n"
-    "At the top the lens waited under its canvas hood like a sleeping animal. She lifted the "
+    "At the top the lens[^1] waited under its canvas hood like a sleeping animal. She lifted the "
     "cover and the whole room filled with small rainbows, scattered across the walls and her "
     "hands and the brass of the rail.\n\nShe trimmed the wick. She wound the clockwork. She lit "
     "the lamp at **17:42**, exactly, and wrote it down.\n\n* * *\n\nFrom the top she could see "
-    "the whole bay, and the lights of the town strung along it, and beyond them nothing at all.",
+    "the whole bay, and the lights of the town strung along it, and beyond them nothing at all."
+    "\n\n[^1]: Ground in Paris, and older than the tower.",
     "03-low-tide.md": "# Low tide\n\nIn the mornings the sea drew back so far that the rocks "
     "below the tower stood up out of the water like the backs of whales.\n\n> If you are reading "
     "this, the lamp is lit again. Thank you.",

@@ -74,7 +74,7 @@ The **Contents** page lists your sections and chapters as links and follows ever
   <img src="assets/screenshots/check-light.png" alt="The Check stage: a summary that says the book is ready to export with one warning, and a report of the book, each chapter and the EPUB file, with a Go to Chapter button on the warning" width="840">
 </picture>
 
-**Check** finds the common problems before a reader or a store does: a missing title, a cover that is too small, empty chapters, missing pictures and links that lead nowhere. Then it builds the book and runs [EPUBCheck](https://www.w3.org/publishing/epubcheck/), the official EPUB checker, on the file. EPUBCheck is part of the app and works offline. A problem in a chapter, the cover or the book details has a button that takes you to it.
+**Check** finds the common problems before a reader or a store does: a missing title, a cover that is too small, empty chapters, missing pictures, links that lead nowhere and footnotes without a number in the text. Then it builds the book and runs [EPUBCheck](https://www.w3.org/publishing/epubcheck/), the official EPUB checker, on the file. EPUBCheck is part of the app and works offline. A problem in a chapter, the cover or the book details has a button that takes you to it.
 
 > [!NOTE]
 > A store can have rules of its own that EPUBCheck does not test.

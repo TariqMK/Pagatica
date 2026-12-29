@@ -2,7 +2,7 @@
 
 import markdown
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QMenu
 
 from pagatica.book import Book, Chapter
@@ -307,3 +307,29 @@ def test_footnote_marks_are_small_and_gold_in_markdown_only(window):
     ]  # fmt: skip
     window.select_chapter(plain.id)
     assert raised() == []
+
+
+def test_an_emoji_does_not_shift_the_editor_styles(window):
+    lines = ["😀 a **bold** b", "😀 a *slant* b", "😀 a [link](x.md) b", "# Head 😀 end", "> 😀 q"]
+    window.load_book(Book(chapters=[Chapter("One", "\n".join(lines))]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    muted = theme.markup_color()
+
+    def styled(number, test):
+        block = window.editor.document().findBlockByNumber(number)
+        units = block.text().encode("utf-16-le")
+        return "".join(
+            units[r.start * 2 : (r.start + r.length) * 2].decode("utf-16-le", "replace")
+            for r in block.layout().formats()
+            if test(r.format)
+        )
+
+    def faded(f):
+        return f.foreground().color() == muted
+
+    assert styled(0, lambda f: f.fontWeight() == QFont.Weight.DemiBold) == "bold"
+    assert styled(0, faded) == "****"
+    assert styled(1, lambda f: f.fontItalic()) == "slant"
+    assert styled(2, faded) == "[link](x.md)"
+    assert styled(3, lambda f: f.fontWeight() == QFont.Weight.DemiBold) == lines[3]
+    assert styled(4, faded) == "> "

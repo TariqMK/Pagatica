@@ -143,6 +143,11 @@ class CoverView(QWidget):
         p.drawPath(path)
 
 
+def _units(text: str) -> int:
+    """The length as Qt counts it: an emoji is two."""
+    return len(text) + sum(ch > "\uffff" for ch in text)
+
+
 class MarkdownHighlighter(QSyntaxHighlighter):
     """Quiet Markdown hints: headings weigh more, markup characters fade back."""
 
@@ -186,20 +191,21 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 fmt.setUnderlineColor(colour)
                 self.setFormat(i, 1, fmt)
 
+    def _paint(self, text: str, start: int, end: int, fmt: QTextCharFormat):
+        self.setFormat(_units(text[:start]), _units(text[start:end]), fmt)
+
     def _footnotes(self, text: str):
         """Small and raised like the number in the book: gold, with faded brackets."""
         for m in self._footnote.finditer(text):
-            start = len(text[: m.start()].encode("utf-16-le")) // 2  # As Qt counts
-            length = len(m[1].encode("utf-16-le")) // 2
-            for at, count, colour in (
-                (start, 2, theme.markup_color()),
-                (start + 2, length, QColor(theme.colors().accent_ink)),
-                (start + 2 + length, 1, theme.markup_color()),
+            for start, end, colour in (
+                (m.start(), m.start(1), theme.markup_color()),
+                (m.start(1), m.end(1), QColor(theme.colors().accent_ink)),
+                (m.end(1), m.end(), theme.markup_color()),
             ):
-                fmt = self.format(at)
+                fmt = self.format(_units(text[:start]))
                 fmt.setForeground(colour)
                 fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSuperScript)
-                self.setFormat(at, count, fmt)
+                self._paint(text, start, end, fmt)
 
     def _markup(self, text: str):
         muted = QTextCharFormat()
@@ -208,14 +214,14 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         if m:
             heading = QTextCharFormat()
             heading.setFontWeight(QFont.Weight.DemiBold)
-            self.setFormat(0, len(text), heading)
+            self._paint(text, 0, len(text), heading)
             muted_heading = QTextCharFormat(heading)
             muted_heading.setForeground(theme.secondary_text())
-            self.setFormat(0, len(m.group(1)), muted_heading)
+            self._paint(text, 0, m.end(1), muted_heading)
             return
         q = self._quote.match(text)
         if q:
-            self.setFormat(0, q.end(), muted)
+            self._paint(text, 0, q.end(), muted)
         for m in self._emphasis.finditer(text):
             strong = m.group(1) is not None
             marker = len(m.group(1) or m.group(3))
@@ -224,11 +230,11 @@ class MarkdownHighlighter(QSyntaxHighlighter):
                 fmt.setFontWeight(QFont.Weight.DemiBold)
             else:
                 fmt.setFontItalic(True)
-            self.setFormat(m.start(), m.end() - m.start(), fmt)
-            self.setFormat(m.start(), marker, muted)
-            self.setFormat(m.end() - marker, marker, muted)
+            self._paint(text, m.start(), m.end(), fmt)
+            self._paint(text, m.start(), m.start() + marker, muted)
+            self._paint(text, m.end() - marker, m.end(), muted)
         for m in self._link.finditer(text):
-            self.setFormat(m.start(), m.end() - m.start(), muted)
+            self._paint(text, m.start(), m.end(), muted)
 
 
 def local_files(mime) -> list[Path]:
