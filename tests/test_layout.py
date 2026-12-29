@@ -3,14 +3,24 @@
 import zipfile
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QTextFormat
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QTextDocument, QTextFormat
+from PySide6.QtWidgets import QScrollArea
 
 from pagatica import epubcheck
 from pagatica.book import Book, Chapter, load_project, save_project
 from pagatica.check import check_epub
 from pagatica.epub import write_epub
-from pagatica.styles import LAYOUT, PREVIEW_MARGINS, STYLES, clean_layout, epub_css, layout_steps
+from pagatica.styles import (
+    LAYOUT,
+    PREVIEW_MARGINS,
+    SCENE_BREAKS,
+    SCENE_TEXT,
+    STYLES,
+    clean_layout,
+    epub_css,
+    layout_steps,
+)
 
 ADJUSTED = {
     "gap": "large",
@@ -22,6 +32,7 @@ ADJUSTED = {
     "heading_size": "large",
     "heading_align": "left",
     "heading_space": "small",
+    "scene": "diamond",
 }
 
 
@@ -170,3 +181,54 @@ def test_title_page_stays_centred_in_the_preview(window):
     window.load_book(Book(layout=ADJUSTED, chapters=[page]), None)
     window.set_stage("design")
     assert all(b.blockFormat().alignment() & Qt.AlignmentFlag.AlignHCenter for b in blocks(window))
+
+
+@pytest.mark.parametrize("scene", SCENE_BREAKS)
+def test_each_scene_break_reaches_the_book(tmp_path, scene):
+    book = Book(title="T", author="A", layout={"scene": scene})
+    book.chapters = [Chapter("One", "Before.\n\n* * *\n\nAfter.")]
+    out = tmp_path / "book.epub"
+    write_epub(book, out)
+    assert check_epub(out) == []
+    with zipfile.ZipFile(out) as zf:
+        css = zf.read("OEBPS/style.css").decode()
+    assert [k for k, (_label, rule) in SCENE_BREAKS.items() if rule in css] == [scene]
+    if epubcheck.available():
+        assert epubcheck.run(out)[1] == []
+
+
+def test_preview_draws_each_scene_break(window):
+    window.load_book(Book(chapters=[Chapter("One", "Before.\n\n* * *\n\nAfter.")]), None)
+    window.set_stage("design")
+    seen = []
+    for scene in SCENE_BREAKS:
+        window.layout_controls["scene"].buttons[scene].click()
+        mark = list(blocks(window))[2]
+        assert mark.blockFormat().alignment() & Qt.AlignmentFlag.AlignHCenter
+        assert mark.blockFormat().topMargin() == mark.blockFormat().bottomMargin() > 15
+        if scene in SCENE_TEXT:
+            assert mark.text() == SCENE_TEXT[scene]
+            continue
+        name = mark.begin().fragment().charFormat().toImageFormat().name()
+        image = window.page.document().resource(
+            QTextDocument.ResourceType.ImageResource, QUrl(name)
+        )
+        assert any(
+            image.pixelColor(x, y).alpha()
+            for x in range(image.width())
+            for y in range(image.height())
+        )
+        assert image not in seen
+        seen.append(image)
+    assert len(seen) == len(SCENE_BREAKS) - len(SCENE_TEXT)
+
+
+def test_design_fits_the_smallest_window(window, qapp):
+    window.resize(window.minimumSize())
+    window.set_stage("design")
+    window.show()
+    qapp.processEvents()
+    area = window.layout_controls["scene"].parentWidget()
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    assert area.horizontalScrollBar().maximum() == 0

@@ -31,6 +31,7 @@ class Style:
             "heading_size": "medium",
             "heading_align": "centre",
             "heading_space": "medium",
+            "scene": "asterisks",
         }
 
 
@@ -55,6 +56,53 @@ DEFAULT_STYLE = "classic"
 def get_style(key: str) -> Style:
     return STYLES.get(key, STYLES[DEFAULT_STYLE])
 
+
+# Scene breaks, as rules for <hr>. Lines and shapes are borders, not backgrounds or pictures, so
+# they take the colour of the text, also in a reading app's night mode.
+_BREAK = "hr { border: 0; color: inherit; text-align: center; margin: 1.5em auto; "
+_SIDE_LINES = (  # One thin box whose wide left and right borders are the two lines
+    "overflow: visible; padding: 0.3em 0; }\n"
+    'hr::before { content: ""; display: block; width: 1.4em; height: 1px; margin: 0 auto; '
+    "border: 0 solid; border-width: 0 2.5em; }\n"
+)
+# In Design they fill rows of three. The longest names share a column, so they fit a small window.
+SCENE_BREAKS: dict[str, tuple[str, str]] = {
+    "asterisks": (
+        "Asterisks",
+        "hr { border: 0; text-align: center; margin: 1.5em 0; }\n"
+        'hr::after { content: "\\2042"; }\n',
+    ),
+    "dots": ("Dots", _BREAK + '}\nhr::after { content: "\\2022\\2003\\2022\\2003\\2022"; }\n'),
+    "diamonds": (  # The outer two are shadows. Turned by 45 degrees, they land side by side
+        "Three diamonds",
+        _BREAK + "overflow: visible; padding: 0.3em 0; }\n"
+        'hr::after { content: ""; display: block; width: 0; height: 0; margin: 0 auto; '
+        "border: 0.17em solid; box-shadow: 0.85em -0.85em, -0.85em 0.85em; "
+        "-webkit-transform: rotate(45deg); transform: rotate(45deg); }\n",
+    ),
+    "line": ("Short line", _BREAK + "border-top: 1px solid; width: 4em; }\n"),
+    "diamond": (
+        "Diamond",
+        _BREAK + _SIDE_LINES + 'hr::after { content: ""; display: block; width: 0; height: 0; '
+        "margin: -0.23em auto 0 auto; border: 0.2em solid; "
+        "-webkit-transform: rotate(45deg); transform: rotate(45deg); }\n",
+    ),
+    "dotted": (
+        "Dotted centre",
+        _BREAK
+        + _SIDE_LINES.replace("1.4em", "2.2em")
+        + 'hr::after { content: ""; display: block; width: 0; height: 0; '
+        "margin: -0.13em auto 0 auto; border: 0.1em solid; border-radius: 50%; "
+        "box-shadow: 0.5em 0, -0.5em 0; }\n",
+    ),
+    "circle": (
+        "Open circle",
+        _BREAK + _SIDE_LINES + 'hr::after { content: ""; display: block; width: 0.4em; '
+        "height: 0.4em; margin: -0.29em auto 0 auto; border: 1px solid; border-radius: 50%; }\n",
+    ),
+}
+# The scene breaks the preview shows as text. It draws the others. Qt collapses wider spaces.
+SCENE_TEXT = {"asterisks": "⁂", "dots": "•\u00a0\u00a0•\u00a0\u00a0•"}
 
 # Every layout choice: its steps, each with a label and a value. A book stores only the steps that
 # differ from its reading style, as {choice: step}.
@@ -93,6 +141,7 @@ LAYOUT: dict[str, dict[str, tuple[str, object]]] = {
     "heading_size": _amounts(1.3, 1.6, 2),  # em
     "heading_align": {"left": ("Left", "left"), "centre": ("Centred", "center")},
     "heading_space": _amounts(0.5, 1, 1.6),  # Times the usual space above and below
+    "scene": SCENE_BREAKS,
 }
 # Space beside the text in the preview, as a multiple of the margin each device is drawn with.
 PREVIEW_MARGINS = {"none": 0.4, "narrow": 0.7, "normal": 1.0, "wide": 1.6}
@@ -173,9 +222,8 @@ def epub_css(
         "h3 { font-size: 1.1em; margin: 1.5em 0 0.6em 0; }\n"
         + _paragraphs(v)
         + "blockquote { margin: 1em 1.5em; font-style: italic; }\n"
-        "hr { border: 0; text-align: center; margin: 1.5em 0; }\n"
-        'hr::after { content: "\\2042"; }\n'
-        "img { max-width: 100%; height: auto; }\n"
+        + v["scene"]
+        + "img { max-width: 100%; height: auto; }\n"
         "figure.picture { margin: 1em auto; padding: 0; page-break-inside: avoid; "
         "break-inside: avoid; }\n"
         "figure.picture img { width: 100%; }\n"
@@ -270,5 +318,6 @@ def preview_css(
         f"li {{ line-height: {lh}%;{align} }}\n"
         f"blockquote {{ font-style: italic; margin-left: {size * 1.5:.0f}px; }}\n"
         "pre, code { font-family: monospace; }\n"
-        "hr.scene { margin: 12px 0; }\n"
+        f"p.scene {{ text-indent: 0px; line-height: 100%; "
+        f"margin-top: {size * 1.5:.0f}px; margin-bottom: {size * 1.5:.0f}px; }}\n"
     )

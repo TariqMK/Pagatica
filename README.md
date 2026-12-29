@@ -54,7 +54,9 @@ The **Contents** page lists your sections and chapters as links and follows ever
 
 **Reading style.** Pick **Classic**, **Modern**, **Large print** or **Compact**. Each card shows a sample set in that style. The style sets the typeface family and the text size, and the starting point for the layout.
 
-**Layout.** Change the spacing without changing the style. Set the space between paragraphs, the first-line indent, the line spacing, the text alignment, hyphenation, the side margins, and the size, position and spacing of chapter headings. **Reset** puts back the layout of the reading style.
+**Layout.** Change the spacing without changing the style. Set the space between paragraphs, the first-line indent, the line spacing, the text alignment, hyphenation, the side margins, the size, position and spacing of chapter headings, and the scene break. **Reset** puts back the layout of the reading style.
+
+**Scene break.** Pick the mark for every scene break in the book: **Asterisks**, **Dots**, **Three diamonds**, **Short line**, **Diamond**, **Dotted centre** or **Open circle**.
 
 **Font.** Pick one of 10 fonts made for reading: Literata, EB Garamond, Libre Baskerville, Crimson Pro, Lora, Merriweather, Source Serif 4, Alegreya, Atkinson Hyperlegible and OpenDyslexic. Pagatica puts the font in the book, so the book looks the same in every reader. The book carries only the styles it uses, such as italic or bold. **Reader's default** puts no font in the book.
 

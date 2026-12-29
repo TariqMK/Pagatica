@@ -79,6 +79,7 @@ from ..settings import Settings, SettingsStore, add_recent
 from ..styles import (
     LAYOUT,
     PREVIEW_MARGINS,
+    SCENE_TEXT,
     STYLES,
     get_style,
     layout_steps,
@@ -146,6 +147,7 @@ LAYOUT_ROWS = [  # Choice, label and tooltip, in the order shown in Design
     ("heading_size", "Heading size", ""),
     ("heading_align", "Heading position", ""),
     ("heading_space", "Space around headings", ""),
+    ("scene", "Scene break", "The mark shown for * * * on a line of its own"),
 ]
 COVER_FILTER = "Pictures (*.jpg *.jpeg *.png);;All files (*)"
 
@@ -986,7 +988,9 @@ class MainWindow(QMainWindow):
         rows.setColumnStretch(2, 1)
         self.layout_controls: dict[str, Segmented] = {}
         for i, (choice, name, tip) in enumerate(LAYOUT_ROWS):
-            steps = Segmented([(k, label) for k, (label, _v) in LAYOUT[choice].items()], "pill")
+            choices = [(k, label) for k, (label, _v) in LAYOUT[choice].items()]
+            # More than four in one row would make the page wider than the smallest window.
+            steps = Segmented(choices, "pill", columns=3 if len(choices) > 4 else 0)
             for button in steps.buttons.values():
                 button.setAccessibleName(f"{name}: {button.text()}")
             label = _label(name, "fieldLabel")
@@ -2421,8 +2425,12 @@ class MainWindow(QMainWindow):
             body = chapter_body(
                 ch, preview=True, preview_width=self.page.text_width(), contents=entries
             ).html
-            # Qt draws <hr> as a full-width rule; a book marks a scene break with a centred ⁂.
-            body = body.replace("<hr/>", '<p class="first" align="center">⁂</p>')
+            # Qt draws <hr> as a full-width rule, so the book's scene break takes its place.
+            scene = layout_steps(style.key, layout)["scene"]
+            mark = SCENE_TEXT.get(scene) or (
+                f'<img src="scene:{scene}/{size * style.size_em:.1f}/{ink.name()[1:]}"/>'
+            )
+            body = body.replace("<hr/>", f'<p class="scene" align="center">{mark}</p>')
         else:
             b = self.book
             lines = "".join(

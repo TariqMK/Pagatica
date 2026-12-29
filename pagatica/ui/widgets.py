@@ -328,6 +328,49 @@ class StillCombo(QComboBox):
         event.ignore()
 
 
+def scene_break_image(name: str, em: float, ink: str, ratio: float) -> QImage:
+    """A scene break as the book's stylesheet draws it. em: the text size in pixels."""
+    w, h = 7.4 * em, em
+    image = QImage(round(w * ratio), round(h * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(ratio)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(ink), 1))
+    x, y = w / 2, int(h / 2) + 0.5  # On the middle of a pixel, so thin lines stay sharp
+
+    def lines(inner: float) -> None:
+        for side in (-1, 1):
+            p.drawLine(QPointF(x + side * inner * em, y), QPointF(x + side * (inner + 2.5) * em, y))
+
+    def diamond(at: float, r: float) -> None:
+        cx, r = x + at * em, r * em
+        p.drawPolygon(
+            [QPointF(cx, y - r), QPointF(cx + r, y), QPointF(cx, y + r), QPointF(cx - r, y)]
+        )
+
+    if name == "line":
+        p.drawLine(QPointF(x - 2 * em, y), QPointF(x + 2 * em, y))
+    elif name == "circle":
+        lines(0.7)
+        p.drawEllipse(QPointF(x, y), 0.2 * em + 0.5, 0.2 * em + 0.5)
+    else:
+        if name != "diamonds":
+            lines(0.7 if name == "diamond" else 1.1)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(ink))
+        if name == "diamond":
+            diamond(0, 0.28)
+        elif name == "diamonds":
+            for at in (-1.2, 0, 1.2):
+                diamond(at, 0.24)
+        else:
+            for at in (-0.5, 0, 0.5):
+                p.drawEllipse(QPointF(x + at * em, y), 0.1 * em, 0.1 * em)
+    p.end()
+    return image
+
+
 class PageView(QTextBrowser):
     """The preview page. Pictures are scaled down to the page width, and while writing they can
     be dragged to another paragraph or side, or resized from a corner."""
@@ -355,6 +398,9 @@ class PageView(QTextBrowser):
         self._scroll_timer.timeout.connect(self._drag_scroll)
 
     def loadResource(self, kind, url: QUrl):
+        if url.scheme() == "scene":  # scene:name/text size/colour
+            name, em, ink = url.path().split("/")
+            return scene_break_image(name, float(em), f"#{ink}", self.devicePixelRatioF())
         if kind == int(QTextDocument.ResourceType.ImageResource) and url.isLocalFile():
             limit = self.text_width()
             if url.path().lower().endswith(".svg"):

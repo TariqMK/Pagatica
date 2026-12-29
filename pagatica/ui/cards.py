@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QButtonGroup,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -292,14 +293,16 @@ def excerpt_of(text: str, limit: int = 260) -> str:
 
 
 class Segmented(QFrame):
-    """A row of choices on one track, one of them selected."""
+    """Choices on one track, one of them selected. They take one row, or rows of `columns`."""
 
     changed = Signal(str)
 
-    def __init__(self, choices: list[tuple[str, str]], object_name: str, parent=None):
+    def __init__(
+        self, choices: list[tuple[str, str]], object_name: str, parent=None, columns: int = 0
+    ):
         super().__init__(parent)
         self.setObjectName(object_name)
-        row = QHBoxLayout(self)
+        row = QGridLayout(self) if columns else QHBoxLayout(self)
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(2)
         self.group = QButtonGroup(self)
@@ -313,7 +316,10 @@ class Segmented(QFrame):
             b.clicked.connect(lambda _c=False, k=key: self.changed.emit(k))
             self.group.addButton(b)
             self.buttons[key] = b
-            row.addWidget(b)
+            if columns:
+                row.addWidget(b, *divmod(len(self.buttons) - 1, columns))
+            else:
+                row.addWidget(b)
 
     def set_current(self, key: str) -> None:
         if key in self.buttons:
