@@ -241,8 +241,16 @@ class ChapterEditor(QPlainTextEdit):
         self.setFont(font)
         self.document().setDocumentMargin(4)
         self.takes_pictures = True  # Off for plain text chapters
+        self.set_automatic(False)
+
+    def set_automatic(self, on: bool) -> None:
+        """An automatic page has no text to edit, so the editor says where it comes from."""
+        self.setReadOnly(on)
         self.setPlaceholderText(
-            "Write here. Use # for a heading, *italic*, **bold**, and * * * for a scene break."
+            "Pagatica fills in this page. It lists your chapters by title, in order, and follows "
+            "every change. You can change the title above."
+            if on
+            else "Write here. Use # for a heading, *italic*, **bold**, and * * * for a scene break."
         )
 
     def contextMenuEvent(self, event):

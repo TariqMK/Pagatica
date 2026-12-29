@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from .book import Book, Chapter
+from .book import Book, Chapter, chapter_labels
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,7 @@ class Page:
     text: str  # {title}, {subtitle}, {author}, {publisher} and {year} come from the book's details
     heading: bool = True  # Shows its name at the top of the page
     centred: bool = False
+    automatic: bool = False  # Made from the book each time, so it has no text of its own
 
 
 # In the order they appear in a book.
@@ -34,6 +35,7 @@ PAGES = {
              heading=False, centred=True),
         Page("epigraph", "Epigraph", True, "epigraph", "*“A line that opens the book.”*\n\n"
              "Who said it", heading=False, centred=True),
+        Page("contents", "Contents", True, "toc", "", automatic=True),
         Page("foreword", "Foreword", True, "foreword", ""),
         Page("introduction", "Introduction", True, "introduction", ""),
         Page("afterword", "Afterword", False, "afterword", ""),
@@ -47,6 +49,21 @@ _ORDER = {kind: n for n, kind in enumerate(PAGES)}
 
 def page_of(ch: Chapter) -> Page | None:
     return PAGES.get(ch.kind)
+
+
+def is_automatic(ch: Chapter) -> bool:
+    page = page_of(ch)
+    return bool(page and page.automatic)
+
+
+def contents_entries(book: Book) -> list[tuple[int, str]]:
+    """What the Contents page lists: each chapter's index and name. Pages that show no heading,
+    such as the title page and the copyright, are left out, as in a printed book."""
+    return [
+        (i, label)
+        for i, (ch, label) in enumerate(zip(book.chapters, chapter_labels(book), strict=True))
+        if not (page := page_of(ch)) or (page.heading and not page.automatic)
+    ]
 
 
 def author_names(book: Book) -> str:

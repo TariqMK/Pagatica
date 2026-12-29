@@ -317,6 +317,16 @@ def _text_to_html(text: str) -> str:
     return "\n".join(parts)
 
 
+def _contents_page(chapter: Chapter, entries: list[tuple[str, str]], preview: bool) -> str:
+    title = chapter.title.strip()
+    head = f'<h1 class="chapter-title">{_escape(title)}</h1>\n' if title else ""
+    links = [f'<a href="{_escape_attr(at)}">{_escape(name)}</a>' for at, name in entries]
+    if preview:  # Qt always draws a bullet beside a list item
+        return head + "\n".join(f'<p class="contents">{a}</p>' for a in links)
+    items = "\n".join(f"<li>{a}</li>" for a in links)
+    return head + (f'<ul class="contents">\n{items}\n</ul>' if items else "")
+
+
 def chapter_body(
     chapter: Chapter,
     *,
@@ -324,6 +334,7 @@ def chapter_body(
     link_map: dict[str, str] | None = None,
     preview: bool = False,
     preview_width: int = 400,
+    contents: list[tuple[str, str]] | None = None,
 ) -> Converted:
     """The chapter as an XHTML body fragment, with its title as a heading.
 
@@ -331,7 +342,10 @@ def chapter_body(
     point at the files on disk instead, sized for a page preview_width pixels wide, and
     paragraphs carry pictures.MARK.
     link_map: source file name -> chapter file in the EPUB.
+    contents: (address, name) of each entry, for a page that lists the chapters.
     """
+    if matter.is_automatic(chapter):
+        return Converted(_contents_page(chapter, contents or [], preview), [])
     notes: list[str] = []
     link_map = link_map or {}
 

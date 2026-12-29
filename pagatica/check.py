@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
+from . import matter
 from .book import Book, chapter_labels
 from .convert import ImageRegistry, chapter_body
 from .epub import chapter_links
@@ -140,7 +141,10 @@ def check_book(book: Book) -> list[Issue]:
                     where,
                 )
             )
-        if not ch.text.strip():
+        if matter.is_automatic(ch):
+            if not matter.contents_entries(book):
+                add(Issue(WARNING, "This page has no chapters to list.", where))
+        elif not ch.text.strip():
             add(Issue(WARNING, "This chapter is empty.", where))
         if ch.kind == "title" and book.title.strip() and book.title.strip() not in ch.text:
             add(Issue(WARNING, "The title page doesn't show the book's title.", where))

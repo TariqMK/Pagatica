@@ -37,7 +37,9 @@ An EPUB has no fixed pages. Each reading app makes its own pages to fit the scre
 
 ### Add the pages around the chapters
 
-**Add page** makes a title page, a copyright page, a dedication and seven other pages. Pagatica fills in the title, the subtitle, the author and the publisher from the book details, and puts each page in its usual place.
+**Add page** makes a title page, a copyright page, a contents page, a dedication and seven other pages. Pagatica fills in the title, the subtitle, the author and the publisher from the book details, and puts each page in its usual place.
+
+The **Contents** page lists your chapters as links and follows every change you make to them. Every book also has a contents list in the reading app's own menu, with or without this page.
 
 ### Design the book
 
@@ -242,14 +244,16 @@ To turn it off, select **Edit > Check Spelling While Typing**.
 
 1. Select **Add page** after the last chapter, or **Book > Add Page**.
 2. Select a page:
-   - Before the chapters: **Title Page**, **Copyright**, **Dedication**, **Epigraph**, **Foreword** or **Introduction**.
+   - Before the chapters: **Title Page**, **Copyright**, **Dedication**, **Epigraph**, **Contents**, **Foreword** or **Introduction**.
    - After the chapters: **Afterword**, **Acknowledgements**, **About the Author** or **Also by the Author**.
-3. Write or change the text of the page.
+3. Write or change the text of the page. **Contents** has no text to write: Pagatica fills it in.
 
 These pages have no chapter number. A book has one of each. If the page is already there, Pagatica opens it.
 
+**Contents** lists each chapter by its title, and the added pages that show a heading, such as **Foreword**. It leaves out the title page, the copyright, the dedication and the epigraph. It has no page numbers, because an EPUB has no fixed pages. To open a chapter, select it in the list on the reader.
+
 > [!NOTE]
-> Enter the book details first. A page takes the title, the subtitle, the author and the publisher when you add it, and does not change with them later.
+> Enter the book details first. A page takes the title, the subtitle, the author and the publisher when you add it, and does not change with them later. Only **Contents** updates itself.
 
 ### Write in Markdown
 

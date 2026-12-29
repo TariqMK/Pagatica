@@ -1507,7 +1507,7 @@ class MainWindow(QMainWindow):
             item = QListWidgetItem(ch.title or "Untitled chapter")
             item.setData(CHAPTER_ID, ch.id)
             item.setData(CHAPTER_WORDS, ch.word_count())
-            item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+            item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
             item.setToolTip(f"{ch.title or 'Untitled chapter'} · {ch.word_count():,} words")
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             lst.addItem(item)
@@ -1540,7 +1540,10 @@ class MainWindow(QMainWindow):
         if self.editor.toPlainText() != ch.text or self.editor.property("chapter") != ch.id:
             self.editor.setPlainText(ch.text)
             self.editor.setProperty("chapter", ch.id)
+        automatic = matter.is_automatic(ch)
+        self.editor.set_automatic(automatic)
         self.format_combo.setCurrentIndex(0 if ch.format == MARKDOWN else 1)
+        self.format_combo.setVisible(not automatic)
         self.highlighter.enabled = ch.format == MARKDOWN
         self.highlighter.rehighlight()
         self._loading = False
@@ -1650,13 +1653,16 @@ class MainWindow(QMainWindow):
     def refresh_format_actions(self):
         """Formatting writes Markdown, so it is only on for a Markdown chapter that is open."""
         ch = self.chapter(self.current_id)
-        on = bool(ch) and ch.format == MARKDOWN and self.stage == "write"
+        markdown = self._markdown_chapter() is not None
+        on = markdown and self.stage == "write"
         for act in self.format_actions:
             act.setEnabled(on)
         self.heading_button.setEnabled(on)
-        self.editor.takes_pictures = bool(ch) and ch.format == MARKDOWN
+        self.editor.takes_pictures = markdown
         self.refresh_picture_bar()
-        self.format_bar.setToolTip("" if on else "Formatting is for Markdown chapters")
+        automatic = bool(ch) and matter.is_automatic(ch)
+        why = "Pagatica fills in this page" if automatic else "Formatting is for Markdown chapters"
+        self.format_bar.setToolTip("" if on else why)
         self.refresh_heading_button()
 
     def refresh_heading_button(self):
@@ -1721,7 +1727,8 @@ class MainWindow(QMainWindow):
 
     def _markdown_chapter(self) -> Chapter | None:
         ch = self.chapter(self.current_id)
-        return ch if ch and ch.format == MARKDOWN else None
+        text = ch and ch.format == MARKDOWN and not matter.is_automatic(ch)
+        return ch if text else None
 
     def _choose_pictures(self, title: str, many: bool) -> list[Path]:
         ch = self._markdown_chapter()
@@ -1866,7 +1873,11 @@ class MainWindow(QMainWindow):
         self.page.scrollToAnchor(f"picture-{self.editor.textCursor().blockNumber()}")
 
     def on_preview_link(self, url: QUrl):
-        """A click on a picture in the preview selects it in the text, with its controls."""
+        """A click on a picture in the preview selects it in the text, with its controls. A click
+        in the Contents page opens that chapter."""
+        if url.scheme() == "chapter":
+            self.select_chapter(url.path())
+            return
         if url.scheme() != "picture" or self.stage != "write" or not self.current_id:
             return
         self.select_picture(int(url.path()))
@@ -1950,6 +1961,11 @@ class MainWindow(QMainWindow):
         self.preview_timer.start()
         self.spell.timer.start()
 
+    def _excerpt(self, ch: Chapter) -> str:
+        if matter.is_automatic(ch):
+            return " · ".join(name for _i, name in matter.contents_entries(self.book))
+        return excerpt_of(ch.text)
+
     def refresh_cards(self):
         """Every card's words, opening and number, after a change to more than one chapter."""
         n = 0
@@ -1958,7 +1974,7 @@ class MainWindow(QMainWindow):
             n += not ch.kind
             if item:
                 item.setData(CHAPTER_WORDS, ch.word_count())
-                item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+                item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
                 item.setData(CHAPTER_NUMBER, "" if ch.kind else str(n))
 
     def refresh_counts(self):
@@ -1971,7 +1987,7 @@ class MainWindow(QMainWindow):
             item = self.chapter_list.currentItem()
             if item:
                 item.setData(CHAPTER_WORDS, words)
-                item.setData(CHAPTER_EXCERPT, excerpt_of(ch.text))
+                item.setData(CHAPTER_EXCERPT, self._excerpt(ch))
             before = sum(c.word_count() for c in chapters[:idx])
             start = round(100 * before / total) if total else 0
             self.chapter_heading.setText(
@@ -1980,7 +1996,12 @@ class MainWindow(QMainWindow):
             self.chapter_meta.setText(
                 f"{words:,} word{'s' if words != 1 else ''} · {reading_time(words)}"
                 f" · starts at {start}%"
+                if not matter.is_automatic(ch)
+                else "Follows your chapter titles"
             )
+            for row, other in enumerate(chapters):
+                if matter.is_automatic(other) and (card := self.chapter_list.item(row)):
+                    card.setData(CHAPTER_EXCERPT, self._excerpt(other))
         else:
             n = self._chapter_count()
             self.chapter_heading.setText(self.book.display_title())
@@ -2287,11 +2308,17 @@ class MainWindow(QMainWindow):
         self.reader.frame.set_margins(PREVIEW_MARGINS[layout_steps(style.key, layout)["margins"]])
         doc.setDefaultStyleSheet(
             preview_css(style.key, family, size, spacing, layout, rtl)
-            + f"body {{ color: {ink.name()}; }}"
+            + f"body, p.contents a {{ color: {ink.name()}; }}"
         )
         ch = self.preview_chapter()
         if ch:
-            body = chapter_body(ch, preview=True, preview_width=self.page.text_width()).html
+            entries = [
+                (f"chapter:{self.book.chapters[i].id}", name)
+                for i, name in matter.contents_entries(self.book)
+            ]
+            body = chapter_body(
+                ch, preview=True, preview_width=self.page.text_width(), contents=entries
+            ).html
             # Qt draws <hr> as a full-width rule; a book marks a scene break with a centred ⁂.
             body = body.replace("<hr/>", '<p class="first" align="center">⁂</p>')
         else:
@@ -2822,7 +2849,8 @@ class MainWindow(QMainWindow):
                 extra = f" · {pics} picture{'s' if pics != 1 else ''}" if pics else ""
                 self.check_list.addWidget(
                     self._ok_row(
-                        f"{number}{ch.title or 'Untitled chapter'}{extra}", f"{ch.word_count():,}"
+                        f"{number}{ch.title or 'Untitled chapter'}{extra}",
+                        "" if matter.is_automatic(ch) else f"{ch.word_count():,}",
                     )
                 )
         if not self.book.chapters:

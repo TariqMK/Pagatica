@@ -195,9 +195,22 @@ def epub_css(
         "section.centred p { text-indent: 0; margin: 0 0 1em 0; }\n"
         + (f"{centred} {{ text-align: center; }}\n" if centred else "")
         + f"section.matter h1 {{ margin-top: {_em(1.5 * space)}; }}\n"
+        # The picture's 100% only counts when everything around it has a height too. Without one
+        # a cover taller than the screen runs on to a second, almost empty page.
+        "html.cover, html.cover body, section.cover { height: 100%; }\n"
+        "html.cover body { margin-top: 0; margin-bottom: 0; }\n"
         "section.cover { text-align: center; margin: 0; padding: 0; }\n"
-        "section.cover img { max-height: 100%; }\n"
+        "section.cover img { display: block; margin: 0 auto; width: auto; height: auto; "
+        "max-width: 100%; max-height: 100%; }\n"
     )
+
+
+# Added to the stylesheet of a book with a Contents page.
+CONTENTS_CSS = (
+    "ul.contents { list-style: none; margin: 0; padding: 0; }\n"
+    "ul.contents li { margin: 0 0 0.6em 0; text-indent: 0; }\n"
+    "ul.contents a { color: inherit; text-decoration: none; }\n"
+)
 
 
 def preview_heading_px(key: str, base_px: float, layout: dict[str, str] | None = None) -> int:
@@ -240,6 +253,8 @@ def preview_css(
         f"h3 {{ font-size: {size * 1.1:.0f}px; font-weight: normal; }}\n"
         f"{p_rule}\n"
         "p.first { text-indent: 0px; }\n"
+        f"p.contents {{ text-indent: 0px; margin-bottom: {size * 0.6:.0f}px; }}\n"
+        "p.contents a { text-decoration: none; }\n"
         f"p.caption {{ text-indent: 0px; font-style: italic; font-size: {size * 0.85:.0f}px; }}\n"
         "a.missing-image, .missing-image { color: #b3402e; text-decoration: none; }\n"
         f"li {{ line-height: {lh}%;{align} }}\n"

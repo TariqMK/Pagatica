@@ -13,7 +13,7 @@ from . import matter
 from .book import Book, chapter_labels
 from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body
 from .fonts import MEDIA_TYPES, VARIANT_CSS, get_font, variants_used
-from .styles import epub_css
+from .styles import CONTENTS_CSS, epub_css
 
 CONTENT = "OEBPS"
 
@@ -101,6 +101,7 @@ def build_files(
 
     link_map = chapter_links(book)
     labels = chapter_labels(book)
+    contents = [(chapter_file(i), name) for i, name in matter.contents_entries(book)]
     files: dict[str, bytes] = {
         "mimetype": b"application/epub+zip",
         "META-INF/container.xml": CONTAINER_XML.encode(),
@@ -109,7 +110,7 @@ def build_files(
 
     for i, ch in enumerate(book.chapters):
         step(i, f"Chapter {i + 1}: {ch.title}")
-        converted = chapter_body(ch, images=images, link_map=link_map)
+        converted = chapter_body(ch, images=images, link_map=link_map, contents=contents)
         notes.extend(f"{ch.title}: {n}" for n in converted.notes)
         page = matter.page_of(ch)
         kind = page.epub_type if page else "chapter"
@@ -145,7 +146,8 @@ def build_files(
             f'<section class="cover" epub:type="cover">'
             f'<img src="images/cover{ext}" alt="{_escape_attr(title)}"/></section>'
         )
-        content["cover.xhtml"] = _page(title, lang, cover_body).encode()
+        page = _page(title, lang, cover_body).replace("<html ", '<html class="cover" ', 1)
+        content["cover.xhtml"] = page.encode()
         manifest.append('<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>')
         spine.append('<itemref idref="cover" linear="yes"/>')
 
@@ -191,6 +193,8 @@ def build_files(
                 f'font-style: {style}; src: url("{href}"); }}\n'
             )
     css = epub_css(book.style, font, book.layout, is_rtl(lang))
+    if any(matter.is_automatic(ch) for ch in book.chapters):
+        css += CONTENTS_CSS
     content["style.css"] = (css + font_faces).encode()
     content["toc.ncx"] = _ncx(book, title).encode()
 
