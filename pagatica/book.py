@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .formatting import ALIGN_LINE
 from .styles import clean_layout
 
 PROJECT_SUFFIX = ".pagatica"
@@ -92,7 +93,7 @@ _MD_NOISE = re.compile(
 
 
 def count_words(text: str) -> int:
-    return len(_WORD.findall(_MD_NOISE.sub(" ", text)))
+    return len(_WORD.findall(_MD_NOISE.sub(" ", ALIGN_LINE.sub("", text))))
 
 
 def natural_key(path: Path) -> list:

@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from .. import spelling
 from ..book import Book
-from ..formatting import UNDERLINED
+from ..formatting import ALIGN_LINE, UNDERLINED
 from ..pictures import CENTER, FULL, IMAGE_TYPES, LEFT, MARK, MAX_WIDTH, MIN_WIDTH, RIGHT
 from . import plain_cover, theme
 
@@ -219,6 +219,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             muted_heading = QTextCharFormat(heading)
             muted_heading.setForeground(theme.secondary_text())
             self._paint(text, 0, m.end(1), muted_heading)
+            return
+        if ALIGN_LINE.match(text):
+            self._paint(text, 0, len(text), muted)
             return
         q = self._quote.match(text)
         if q:
@@ -516,7 +519,7 @@ class PageView(QTextBrowser):
                 justify
                 and not fmt.headingLevel()
                 and not fmt.nonBreakableLines()
-                and fmt.alignment() == Qt.AlignmentFlag.AlignLeft
+                and not fmt.hasProperty(QTextFormat.Property.BlockAlignment)
             ):
                 fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
                 cur.setBlockFormat(fmt)

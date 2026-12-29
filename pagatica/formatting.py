@@ -12,6 +12,10 @@ from itertools import count
 
 BOLD, ITALIC, UNDERLINE = "bold", "italic", "underline"
 SCENE_BREAK = "* * *"
+SIDES = LEFT, CENTER, RIGHT = "left", "center", "right"
+
+# The line that aligns the paragraph, heading, quote or list under it: {: .center}
+ALIGN_LINE = re.compile(r"^ {0,3}\{:[ \t]*\.(left|center|centre|right)[ \t]*\}[ \t]*$", re.M)
 
 # Markdown has no mark for underline, so it is written as a tag.
 UNDERLINED = re.compile(r"<u>(.*?)</u>")
@@ -46,7 +50,9 @@ def _line_span(text: str, start: int, end: int) -> tuple[int, int]:
 def _replace_lines(text: str, start: int, end: int, fn) -> Edit:
     a, b = _line_span(text, start, end)
     old = text[a:b].split("\n")
-    new = fn(old)
+    # Alignment lines stay as they are, so a heading or a quote keeps its place on the page.
+    new = iter(fn([line for line in old if not ALIGN_LINE.match(line)]))
+    new = [line if ALIGN_LINE.match(line) else next(new) for line in old]
     block = "\n".join(new)
     result = text[:a] + block + text[b:]
     if start == end and len(old) == 1:
@@ -63,6 +69,9 @@ def _replace_lines(text: str, start: int, end: int, fn) -> Edit:
 def toggle_emphasis(text: str, start: int, end: int, kind: str) -> Edit:
     """Turns bold, italic or underline on or off for the selection, or the word at the cursor."""
     if "\n" not in text[start:end]:
+        a, b = _line_span(text, start, end)
+        if ALIGN_LINE.match(text[a:b]):
+            return Edit(text, start, end)
         return _toggle_span(text, start, end, kind)
 
     def each(lines):
@@ -193,7 +202,9 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
 
     a, b = _line_span(text, start, end)
     lines = text[a:b].split("\n")
-    filled = [line for line in lines if line.strip()]
+    filled = [line for line in lines if line.strip() and not ALIGN_LINE.match(line)]
+    if not filled and ALIGN_LINE.search(text[a:b]):
+        return Edit(text, start, end)
     if filled and all(is_kind(line) for line in filled):
         return _replace_lines(
             text, start, end, lambda ls: [_LIST.sub(r"\1", x, count=1) for x in ls]
@@ -201,7 +212,7 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
 
     out, number = [], 1
     for line in lines:
-        if not line.strip():
+        if not line.strip() or ALIGN_LINE.match(line):
             out.append(line)
             continue
         m = _LIST.match(line)
@@ -212,7 +223,7 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
 
     # Markdown only sees a list when a blank line parts it from the paragraphs around it.
     def needs_gap(line: str) -> bool:
-        return bool(line.strip()) and not _LIST.match(line)
+        return bool(line.strip()) and not _LIST.match(line) and not ALIGN_LINE.match(line)
 
     prev = text[:a].rstrip("\n").rsplit("\n", 1)[-1] if a > 0 and text[a - 2 : a] != "\n\n" else ""
     nxt = text[b + 1 :].split("\n", 1)[0] if b < len(text) else ""
@@ -225,12 +236,149 @@ def toggle_list(text: str, start: int, end: int, numbered: bool) -> Edit:
     return Edit(result, a + len(lead), a + len(lead) + len(block))
 
 
+# ---- Alignment ----------------------------------------------------------------------------------
+
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_RULE = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$")
+_PICTURE = re.compile(r"^ {0,3}!\[.*\]\([^)]*\)(?:\{[^}]*\})?\s*$")
+# Blocks that alignment means nothing to: code, tables, HTML (but not styled words) and footnotes.
+_INLINE = r"(?:u|b|i|em|strong|small|s|del|ins|mark|sub|sup|span|a|q|cite|code|kbd|abbr)\b"
+_FIXED = re.compile(rf"^(?: {{4}}|\t| {{0,3}}(?:<(?!{_INLINE})|\||\[\^[^\]]+\]:))")
+
+
+@dataclass
+class _Block:
+    first: int  # Line numbers
+    last: int
+    mark: int | None  # The line that aligns it
+    side: str = ""
+
+
+def _align_blocks(lines: list[str]) -> list[_Block]:
+    """The paragraphs, headings, quotes and lists in the text. An alignment line with nothing
+    under it is a block with no lines, so that it can still be changed."""
+    blocks: list[_Block] = []
+    mark: int | None = None
+
+    def add(first: int, last: int, fixed: bool = False):
+        nonlocal mark
+        if not fixed:
+            blocks.append(_Block(first, last, mark, _side(lines[mark]) if mark is not None else ""))
+        mark = None
+
+    i = 0
+    while i < len(lines):
+        line, first = lines[i], i
+        i += 1
+        if not line.strip():
+            continue
+        if ALIGN_LINE.match(line):
+            mark = first
+        elif fence := _FENCE.match(line):
+            while i < len(lines) and not lines[i].strip().startswith(fence[1]):
+                i += 1
+            i += 1
+            add(first, first, fixed=True)
+        elif _RULE.match(line) or _PICTURE.match(line):
+            add(first, first, fixed=True)
+        elif _HEADING.match(line):
+            add(first, first)
+        else:
+            listed, quoted = bool(_LIST.match(line)), bool(_QUOTE.match(line))
+            last = first
+            while i < len(lines):
+                nxt = lines[i]
+                if not nxt.strip():
+                    # A blank line ends a block, but not a list that goes on after it.
+                    after = next((x for x in lines[i:] if x.strip()), "")
+                    if not listed or not (_LIST.match(after) or after.startswith(("  ", "\t"))):
+                        break
+                    if _RULE.match(after):
+                        break
+                elif (
+                    ALIGN_LINE.match(nxt)
+                    or _HEADING.match(nxt)
+                    or _FENCE.match(nxt)
+                    or _PICTURE.match(nxt)
+                    or (_RULE.match(nxt) and not nxt.lstrip().startswith("--"))
+                    or (_QUOTE.match(nxt) and not quoted)
+                ):
+                    break
+                else:
+                    last = i
+                i += 1
+            add(first, last, fixed=bool(_FIXED.match(line)))
+    if mark is not None:
+        blocks.append(_Block(mark, mark, mark, _side(lines[mark])))
+    return blocks
+
+
+def _side(line: str) -> str:
+    return ALIGN_LINE.match(line)[1].replace("centre", CENTER)
+
+
+def _touched(text: str, start: int, end: int) -> tuple[list[str], list[_Block]]:
+    """The text's lines, and the blocks that the selection is in."""
+    a, b = _line_span(text, start, end)
+    top, bottom = text.count("\n", 0, a), text.count("\n", 0, b)
+    lines = text.split("\n")
+    return (
+        lines,
+        [
+            x
+            for x in _align_blocks(lines)
+            if (x.first if x.mark is None else x.mark) <= bottom
+            and top <= x.last
+            # A cursor on the empty last line, just after an alignment line, is where its text goes.
+            or (x.first == x.mark and not "".join(lines[x.last + 1 :]).strip() and top > x.last)
+        ],
+    )
+
+
+def alignment(text: str, start: int, end: int) -> str:
+    """The side the selected paragraphs are set to, or "" if none, or not all the same."""
+    sides = {x.side for x in _touched(text, start, end)[1]}
+    return sides.pop() if len(sides) == 1 else ""
+
+
+def set_alignment(text: str, start: int, end: int, side: str) -> Edit:
+    """Aligns every paragraph the selection touches. The same side again gives them back the
+    book's own alignment. On an empty line, it aligns what is typed next."""
+    lines, blocks = _touched(text, start, end)
+    line = f"{{: .{side}}}\n"
+    if not blocks:
+        a, b = _line_span(text, start, end)
+        if text[a:b].strip():
+            return Edit(text, start, end)  # Code, a picture, a scene break
+        lead = "\n" if "".join(text[:a].split("\n")[-2:-1]).strip() else ""
+        pos = a + len(lead) + len(line)
+        return Edit(text[:a] + lead + line + text[a:], pos, pos)
+    if all(x.side == side for x in blocks):
+        line = ""
+    starts = [0]
+    for x in lines:
+        starts.append(starts[-1] + len(x) + 1)
+    result = text
+    for x in reversed(blocks):
+        a = starts[x.first if x.mark is None else x.mark]
+        b = a if x.mark is None else min(starts[x.mark + 1], len(text))
+        result = result[:a] + line + result[b:]
+
+        def moved(pos: int, a=a, b=b) -> int:
+            return pos if pos < a else a + len(line) + max(0, pos - b)
+
+        start, end = moved(start), moved(end)
+    return Edit(result, start, end)
+
+
 # ---- Scene breaks and links ---------------------------------------------------------------------
 
 
 def insert_scene_break(text: str, start: int, end: int) -> Edit:
     """Puts * * * on a line of its own after the current paragraph, with the cursor after it."""
     _, b = _line_span(text, start, end)
+    if ALIGN_LINE.match(text[text.rfind("\n", 0, b) + 1 : b]) and b < len(text):
+        b = _line_span(text, b + 1, b + 1)[1]  # Never between an alignment line and its text
     before, after = text[:b].rstrip("\n"), text[b:].lstrip("\n")
     lead = "\n\n" if before.strip() else ""
     result = before + lead + SCENE_BREAK + "\n\n" + after

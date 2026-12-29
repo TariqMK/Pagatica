@@ -8,11 +8,17 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
 
 import markdown
+from markdown.blockprocessors import BlockProcessor
+from markdown.extensions import Extension
+from markdown.treeprocessors import Treeprocessor
+from markdown.util import STX
 
 from . import matter, pictures
 from .book import MARKDOWN, Chapter
+from .formatting import ALIGN_LINE, CENTER
 from .pictures import IMAGE_TYPES
 
 ALLOWED = {
@@ -157,8 +163,9 @@ class _XHTMLWriter(HTMLParser):
             kept["src"] = src
             kept.setdefault("alt", "")
         if tag == "p":
-            if self.after_break and "class" not in kept:
-                kept["class"] = "first"
+            names = kept.get("class", "")
+            if self.after_break and (not names or names.startswith("align-")):
+                kept["class"] = f"{names} first".strip()
             self.after_break = False
         elif tag in HEADINGS or tag == "hr":
             self.after_break = True
@@ -341,9 +348,73 @@ def _mark_footnotes(body: str, preview: bool, warnings: list[str]) -> str:
     return _NOTE_REF.sub('<a class="footnote-ref" epub:type="noteref" role="doc-noteref" ', body)
 
 
+_ALIGNED = {"p", "li", "dt", "dd", *HEADINGS}
+
+
+def _align(elem: ElementTree.Element, name: str) -> None:
+    """Sets the class on the parts that hold text: the book's own alignment is set on these too,
+    so on a quote or a list it would not count."""
+    for part in elem.iter():
+        code = (part.text or "").startswith(STX)  # Stands for code or HTML, not a paragraph
+        if part.tag in _ALIGNED and "align-" not in part.get("class", "") and not code:
+            part.set("class", f"{part.get('class', '')} {name}".strip())
+
+
+class _AlignBlocks(BlockProcessor):
+    """Reads {: .center} on the line above a paragraph, heading, quote or list."""
+
+    def _line(self, block: str):
+        found = ALIGN_LINE.finditer(block)
+        # Under a paragraph, with nothing after it, the line is the attr_list extension's.
+        return next((m for m in found if not m.start() or block[m.end() :].strip()), None)
+
+    def test(self, parent, block):
+        return "{:" in block and self._line(block) is not None
+
+    def run(self, parent, blocks):
+        block = blocks.pop(0)
+        m = self._line(block)
+        if before := block[: m.start()].strip("\n"):
+            self.parser.parseBlocks(parent, [before])
+        rest = block[m.end() :].strip("\n")
+        if not rest:
+            while blocks and not blocks[0].strip():
+                blocks.pop(0)
+            if not blocks:
+                return
+            rest = blocks.pop(0).lstrip("\n")
+        if self.test(parent, rest) and self._line(rest).start() == 0:
+            blocks.insert(0, rest)  # Of two such lines, the last counts
+            return
+        inside = [rest]
+        holder = ElementTree.Element("div")
+        self.parser.parseBlocks(holder, inside)
+        children = list(holder)
+        parent.extend(children)
+        if children:
+            name = f"align-{m[1].replace('centre', CENTER)}"
+            if children[0].tag in ("ul", "ol"):  # Items after a blank line are still to come
+                children[0].set("data-align", name)
+            else:
+                _align(children[0], name)
+
+
+class _AlignLists(Treeprocessor):
+    def run(self, root):
+        for elem in root.iter():
+            if name := elem.attrib.pop("data-align", None):
+                _align(elem, name)
+
+
+class _Alignment(Extension):
+    def extendMarkdown(self, md):  # noqa: N802
+        md.parser.blockprocessors.register(_AlignBlocks(md.parser), "align", 78)
+        md.treeprocessors.register(_AlignLists(md), "align", 30)
+
+
 def _markdown_to_html(text: str) -> str:
     md = markdown.Markdown(
-        extensions=["extra", "sane_lists", "smarty"],
+        extensions=["extra", "sane_lists", "smarty", _Alignment()],
         extension_configs={
             "extra": {
                 "footnotes": {
@@ -498,6 +569,7 @@ def chapter_body(
     if page and page.centred and preview:
         centre = 'style="text-align: center"'  # Wins over the book's own alignment
         body = re.sub(r'<p(?: class="first")?>', f'<p class="first" {centre}>', body)
+        body = re.sub(r'<p class="(align-\w+)">', r'<p class="\1 first">', body)
         body = re.sub(r"<(h1|li)>", rf"<\1 {centre}>", body)
         body = body.replace("</p>", '</p><p class="first">&nbsp;</p>')
     if title and not (page and not page.heading) and not re.match(r"<h1[\s>]", body):

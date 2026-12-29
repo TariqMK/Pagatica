@@ -461,6 +461,20 @@ class MainWindow(QMainWindow):
             "Ctrl+Shift+7",
             "list-ordered",
         )
+        self.align_actions: dict[str, QAction] = {}
+        for side, name, keys in (
+            (F.LEFT, "Align Left", "Ctrl+Shift+L"),
+            (F.CENTER, "Centre", "Ctrl+Shift+E"),
+            (F.RIGHT, "Align Right", "Ctrl+Shift+R"),
+        ):
+            act = a(
+                name,
+                lambda _c=False, s=side: self.format_text(F.set_alignment, s),
+                keys,
+                f"text-align-{side}",
+            )
+            act.setCheckable(True)
+            self.align_actions[side] = act
         self.break_action = a(
             "Scene Break",
             lambda: self.format_text(F.insert_scene_break),
@@ -478,6 +492,7 @@ class MainWindow(QMainWindow):
             self.quote_action,
             self.bullets_action,
             self.numbers_action,
+            *self.align_actions.values(),
             self.break_action,
             self.link_action,
             self.footnote_action,
@@ -516,6 +531,8 @@ class MainWindow(QMainWindow):
         fmt.addActions(self.heading_actions)
         fmt.addSeparator()
         fmt.addActions([self.quote_action, self.bullets_action, self.numbers_action])
+        fmt.addSeparator()
+        fmt.addActions(list(self.align_actions.values()))
         fmt.addSeparator()
         fmt.addActions(
             [self.break_action, self.link_action, self.footnote_action, self.picture_action]
@@ -855,6 +872,8 @@ class MainWindow(QMainWindow):
         bar.addActions([self.bold_action, self.italic_action, self.underline_action])
         bar.addSeparator()
         bar.addActions([self.quote_action, self.bullets_action, self.numbers_action])
+        bar.addSeparator()
+        bar.addActions(list(self.align_actions.values()))
         bar.addSeparator()
         bar.addActions(
             [self.break_action, self.link_action, self.footnote_action, self.picture_action]
@@ -1385,7 +1404,8 @@ class MainWindow(QMainWindow):
             #formatBar QToolButton {{ border: 1px solid transparent; border-radius: 6px;
                 padding: 4px; color: {c.ink}; }}
             #formatBar QToolButton:hover {{ background: {tool_hover}; }}
-            #formatBar QToolButton:pressed {{ background: {tool_down}; }}
+            #formatBar QToolButton:pressed, #formatBar QToolButton:checked {{
+                background: {tool_down}; }}
             #formatBar QToolButton:disabled {{ background: transparent; color: {c.muted}; }}
             #formatBar::separator {{ background: {c.hair}; width: 1px; margin: 4px 6px; }}
             #headingButton {{ padding: 4px 8px; background: {c.seg}; }}
@@ -1774,6 +1794,9 @@ class MainWindow(QMainWindow):
         for i, act in enumerate(self.heading_actions):
             act.setChecked(i == level)
         self.heading_button.setText(self.heading_actions[level].text())
+        side = formatting.alignment(*self._selection()) if self._markdown_chapter() else ""
+        for key, act in self.align_actions.items():
+            act.setChecked(key == side)
 
     def _selection(self) -> tuple[str, int, int]:
         """The chapter text and the selection, as Python string positions."""

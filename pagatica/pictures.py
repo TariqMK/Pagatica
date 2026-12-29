@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from .formatting import Edit
+from .formatting import ALIGN_LINE, Edit
 
 LEFT, CENTER, RIGHT, FULL = "left", "center", "right", "full"
 POSITIONS = (LEFT, CENTER, RIGHT, FULL)
@@ -200,6 +200,8 @@ def _marked(text: str, lines: list[str]) -> None:
     for a, b, first, pic in _blocks(text):
         block = text[a:b]
         last = first + block.count("\n")
+        if m := ALIGN_LINE.match(block):
+            block = block[m.end() + 1 :]
         if pic or _UNMARKED.search(block) or _RULE.match(lines[last]):
             continue
         if lines[last].rstrip().endswith(("#", "}", "\\")):

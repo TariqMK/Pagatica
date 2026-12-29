@@ -27,7 +27,7 @@ A section holds the chapters that follow it, such as the chapters of **Part One*
 
 ### Format without typing Markdown
 
-Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, underline, headings, quotes, lists, scene breaks, links and footnotes. Pagatica writes the Markdown for you, so the file stays plain text.
+Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, underline, headings, quotes, lists, scene breaks, links and footnotes, and puts text on the left, in the centre or on the right. Pagatica writes the Markdown for you, so the file stays plain text.
 
 ### See the chapter on a reader as you type
 
@@ -189,6 +189,9 @@ Select the text, then select a button in the formatting bar or an item in the **
 | Body text | Ctrl+Alt+0 | ⌥⌘0 |
 | Bulleted list | Ctrl+Shift+8 | ⇧⌘8 |
 | Numbered list | Ctrl+Shift+7 | ⇧⌘7 |
+| Align left | Ctrl+Shift+L | ⇧⌘L |
+| Centre | Ctrl+Shift+E | ⇧⌘E |
+| Align right | Ctrl+Shift+R | ⇧⌘R |
 | Scene break | Ctrl+Shift+Enter | ⇧⌘Return |
 | Link | Ctrl+K | ⌘K |
 | Footnote | Ctrl+Alt+F | ⌥⌘F |
@@ -201,6 +204,20 @@ To hide the reader while you write, select **View > Show Preview While Writing**
 
 > [!NOTE]
 > The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
+
+### Align text left, centre or right
+
+1. Select the text, or put the cursor in the paragraph.
+2. Select an alignment button in the formatting bar, or **Align Left**, **Centre** or **Align Right** in the **Format** menu.
+
+The whole paragraph moves, not only the selected words. Alignment also works on headings, quotes and lists.
+
+Pagatica puts a line such as `{: .center}` above the paragraph. The text stays on the left in the editor. The reader and the book show it aligned.
+
+To go back to the alignment of the book, select the same button again.
+
+> [!NOTE]
+> The position of the chapter title comes from **Design**. Pictures have their own position buttons.
 
 ### Add, change or remove a footnote
 
@@ -313,6 +330,7 @@ These pages have no chapter number. A book has one of each. If the page is alrea
 | `## A heading` | A heading inside the chapter |
 | `*italic*` and `**bold**` | *italic* and **bold** |
 | `<u>underline</u>` | <u>underline</u> |
+| `{: .center}` on the line above a paragraph | The paragraph in the centre. Use `.left` or `.right` for the sides |
 | `* * *` on its own line | A scene break |
 | `![A lighthouse](pictures/lens.png)` | The picture, from a folder next to the chapter file |
 | `![A lighthouse](lens.png "Caption"){.picture .left width=40%}` | The picture on the left, at 40% of the text width, with a caption |

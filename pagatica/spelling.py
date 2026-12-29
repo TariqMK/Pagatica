@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from . import packs
+from .formatting import ALIGN_LINE
 
 log = logging.getLogger(__name__)
 
@@ -85,6 +86,8 @@ class Speller:
 
 def mistakes(text: str, right, markdown: bool = True) -> list[tuple[int, int]]:
     """Where the words that right() doesn't know are, in one line of text."""
+    if markdown and ALIGN_LINE.match(text):
+        return []
     skip = [m.span() for m in NOT_PROSE.finditer(text)] if markdown else []
     found = []
     for m in WORD.finditer(text):

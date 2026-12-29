@@ -2,12 +2,14 @@
 
 import markdown
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QMenu
 
+from pagatica import formatting
 from pagatica.book import Book, Chapter
 from pagatica.convert import chapter_body
+from pagatica.find import Query, replaced
 from pagatica.formatting import (
     BOLD,
     ITALIC,
@@ -25,6 +27,7 @@ from pagatica.formatting import (
     toggle_quote,
     update_footnote,
 )
+from pagatica.spelling import mistakes
 from pagatica.ui import theme
 from pagatica.ui.cards import excerpt_of
 
@@ -394,3 +397,116 @@ def test_an_emoji_does_not_shift_the_editor_styles(window):
     assert styled(2, faded) == "[link](x.md)"
     assert styled(3, lambda f: f.fontWeight() == QFont.Weight.DemiBold) == lines[3]
     assert styled(4, faded) == "> "
+
+
+# ---- Alignment ----------------------------------------------------------------------------------
+
+
+def align(text, picked, side):
+    start = text.index(picked)
+    edit = formatting.set_alignment(text, start, start + len(picked), side)
+    kept = formatting.ALIGN_LINE.sub("", edit.text[edit.start : edit.end]).replace("\n", "")
+    assert kept == formatting.ALIGN_LINE.sub("", picked).replace("\n", "")  # Still selected
+    return edit.text
+
+
+def test_alignment_goes_on_a_line_above_the_paragraph():
+    text = "One.\n\nTwo words\nhere.\n\nThree."
+    centred = align(text, "words", "center")
+    assert centred == "One.\n\n{: .center}\nTwo words\nhere.\n\nThree."
+    right = align(centred, "words", "right")
+    assert right == centred.replace("center", "right")
+    assert align(right, "words", "right") == text  # The same side again takes it off
+
+
+def test_alignment_covers_every_selected_paragraph():
+    text = "# Head\nOne.\n\n> Two\n\n- a\n\n- b\n\nLast."
+    got = align(text, "Head\nOne.\n\n> Two\n\n- a\n\n- b", "right")
+    m = "{: .right}\n"
+    assert got == f"{m}# Head\n{m}One.\n\n{m}> Two\n\n{m}- a\n\n- b\n\nLast."
+    assert formatting.alignment(got, 0, got.index("\n\nLast")) == "right"
+    assert formatting.alignment(got, 0, len(got)) == ""  # Not all the same
+    assert align(got, "Head\n" + m + "One.", "right").startswith("# Head\nOne.\n\n" + m)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["```\ncode\n\nmore\n```", "* * *", "![x](a.png){.picture .left}", "| a | b |", "[^1]: Note."],
+)
+def test_alignment_leaves_other_blocks_alone(text):
+    assert formatting.set_alignment(text, 3, 3, "center").text == text
+
+
+def test_a_paragraph_that_starts_with_a_styled_word_can_be_aligned():
+    assert align("<u>One</u> two.", "two", "center") == "{: .center}\n<u>One</u> two."
+    assert formatting.set_alignment("<div>x</div>", 6, 6, "center").text == "<div>x</div>"
+
+
+def test_alignment_on_an_empty_line_waits_for_the_text():
+    edit = formatting.set_alignment("One.\n", 5, 5, "center")
+    assert edit.text == "One.\n\n{: .center}\n" and edit.start == len(edit.text)
+    assert formatting.alignment(edit.text, edit.start, edit.end) == "center"
+    again = formatting.set_alignment(edit.text, edit.start, edit.end, "center")
+    assert again.text == "One.\n\n"
+
+
+def test_other_buttons_keep_the_alignment():
+    text = "{: .center}\nOne\n\n{: .right}\nTwo"
+    end = len(text)
+    assert formatting.set_heading(text, 0, end, 2).text == text.replace("One", "## One").replace(
+        "Two", "## Two"
+    )
+    assert (
+        "\n**One**\n\n{: .right}\n**Two**" in formatting.toggle_emphasis(text, 0, end, "bold").text
+    )
+    assert formatting.toggle_quote(text, 15, 15).text.startswith("{: .center}\n> One\n")
+    assert formatting.toggle_list(text, 15, 15, False).text.startswith("{: .center}\n- One\n")
+    for at in (3, 13):
+        got = formatting.insert_scene_break(text, at, at).text
+        assert got.startswith("{: .center}\nOne\n\n* * *\n\n")
+    assert formatting.toggle_emphasis(text, 6, 6, "bold").text == text
+    assert formatting.toggle_list(text, 6, 6, True).text == text
+
+
+def test_align_buttons_follow_the_cursor_and_undo(window):
+    window.load_book(Book(chapters=[Chapter("One", "😀 First.\n\nSecond.")]), None)
+    window.select_chapter(window.book.chapters[0].id)
+    actions = window.align_actions
+    cursor = window.editor.textCursor()
+    cursor.setPosition(len("xx First.\n\nSec"))
+    window.editor.setTextCursor(cursor)
+    actions["center"].trigger()
+    assert window.editor.toPlainText() == "😀 First.\n\n{: .center}\nSecond."
+    assert [k for k, a in actions.items() if a.isChecked()] == ["center"]
+    window.editor.moveCursor(cursor.MoveOperation.Start)
+    assert not any(a.isChecked() for a in actions.values())
+    window.editor.undo()
+    assert window.editor.toPlainText() == "😀 First.\n\nSecond."
+
+
+def test_preview_shows_the_alignment_over_the_books_own(window):
+    text = "Plain.\n\n{: .left}\nLeft.\n\n{: .center}\nMiddle.\n\n{: .right}\n## Right\n"
+    book = Book(chapters=[Chapter("One", text)], layout={"align": "justify"})
+    window.load_book(book, None)
+    window.select_chapter(window.book.chapters[0].id)
+    window.refresh_preview()
+    found = {}
+    block = window.page.document().begin()
+    while block.isValid():
+        found[block.text().strip()] = (
+            block.blockFormat().alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask
+        )
+        block = block.next()
+    side = Qt.AlignmentFlag
+    assert found["Plain."] == side.AlignJustify
+    assert found["Left."] == side.AlignLeft
+    assert found["Middle."] == side.AlignHCenter
+    assert found["Right"] == side.AlignRight
+
+
+def test_an_alignment_line_is_not_prose():
+    ch = Chapter("One", "{: .center}\nThe center.")
+    assert ch.word_count() == 2
+    assert replaced(ch, Query("center"), "middle") == ("{: .center}\nThe middle.", 1)
+    assert mistakes("{: .center}", lambda _w: False) == []
+    assert excerpt_of(ch.text) == "The center."

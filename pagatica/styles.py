@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .fonts import BookFont
+from .formatting import SIDES
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,15 @@ def _paragraphs(v: dict) -> str:
     return css
 
 
+def _aligned(inside: str = "") -> str:
+    """Rules for the paragraphs, headings and list items that have their own alignment."""
+    return "".join(
+        ", ".join(f"{x}.align-{side}" for x in ("", *([inside] if inside else [])))
+        + f" {{ text-align: {side};{'' if side == 'left' else ' text-indent: 0;'} }}\n"
+        for side in SIDES
+    )
+
+
 def epub_css(
     key: str,
     font: BookFont | None = None,
@@ -246,6 +256,7 @@ def epub_css(
         "section.centred { text-align: center; margin-top: 25%; }\n"
         "section.centred p { text-indent: 0; margin: 0 0 1em 0; }\n"
         + (f"{centred} {{ text-align: center; }}\n" if centred else "")
+        + _aligned("section.centred ")
         + f"section.matter h1 {{ margin-top: {_em(1.5 * space)}; }}\n"
         # The picture's 100% only counts when everything around it has a height too. Without one
         # a cover taller than the screen runs on to a second, almost empty page.
@@ -313,6 +324,7 @@ def preview_css(
         f"h2 {{ font-size: {size * 1.3:.0f}px; font-weight: normal; margin-top: {size:.0f}px; }}\n"
         f"h3 {{ font-size: {size * 1.1:.0f}px; font-weight: normal; }}\n"
         f"{p_rule}\n"
+        f"{_aligned()}"
         "p.first { text-indent: 0px; }\n"
         f"p.contents {{ text-indent: 0px; margin-bottom: {size * 0.6:.0f}px; }}\n"
         f"p.inside {{ margin-{'right' if rtl else 'left'}: {size * 1.5:.0f}px; }}\n"

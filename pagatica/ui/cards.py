@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..formatting import ALIGN_LINE
 from ..styles import Style, preview_css
 from . import theme
 from .widgets import PageView
@@ -298,7 +299,7 @@ def excerpt_of(text: str, limit: int = 260) -> str:
     out = []
     for line in text.splitlines():
         line = line.strip()
-        if not line or line.startswith("#") or line.startswith("!["):
+        if not line or line.startswith(("#", "![")) or ALIGN_LINE.match(line):
             continue
         line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)  # Links keep their words
         line = re.sub(r"</?u>", "", line)

@@ -2,6 +2,8 @@
 
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from pagatica.book import TEXT, Chapter
 from pagatica.convert import ImageRegistry, chapter_body
 
@@ -108,3 +110,30 @@ def test_plain_text_paragraphs_and_scene_breaks():
     parse(out)
     assert '<p class="first">Line one line two</p>' in out
     assert "<hr/>" in out and "&lt;not a tag&gt; &amp; more" in out
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("{: .center}\nOne.\n\nTwo.", '<p class="align-center first">One.</p>\n<p>Two.</p>'),
+        ("{: .centre}\n\nOne.", '<p class="align-center first">One.</p>'),
+        ("{: .right}\n## H\nText", '<h2 class="align-right">H</h2>\n<p class="first">Text</p>'),
+        ("One.\n{: .left}\nTwo.", '<p class="first">One.</p>\n<p class="align-left">Two.</p>'),
+        ("{: .left}\n{: .right}\nOne.", '<p class="align-right first">One.</p>'),
+        ("{: .right}\n```\ncode\n```", "<pre><code>code\n</code></pre>"),
+        ("One.\n\n{: .right}", '<p class="first">One.</p>'),
+        ("```\n{: .right}\nx\n```", "<pre><code>{: .right}\nx\n</code></pre>"),
+    ],
+)
+def test_alignment(text, expected):
+    assert chapter_body(Chapter("", text)).html == expected
+    assert chapter_body(Chapter("", text), preview=True).html.count("align-") == expected.count(
+        "align-"
+    )
+
+
+def test_alignment_reaches_the_text_of_quotes_and_lists():
+    quote = chapter_body(Chapter("", "{: .center}\n> a\n>\n> b\n\nc")).html
+    assert quote.count("align-center") == 2 and "<p>c</p>" in quote
+    items = chapter_body(Chapter("", "{: .right}\n- a\n\n- b\n\nc")).html
+    assert items.count('<li class="align-right">') == 2 and "data-align" not in items

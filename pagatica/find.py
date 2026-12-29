@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 
 from .book import MARKDOWN, Chapter
+from .formatting import ALIGN_LINE
 
 # The address in ](address "caption"), a picture's {.settings}, and bare web addresses.
 _ADDRESS = re.compile(
@@ -36,7 +37,9 @@ def matches(ch: Chapter, query: Query) -> list[tuple[int, int]]:
     pattern = query.pattern()
     if pattern is None:
         return []
-    keep_out = [m.span() for m in _ADDRESS.finditer(ch.text)] if ch.format == MARKDOWN else []
+    keep_out = []
+    if ch.format == MARKDOWN:
+        keep_out = sorted(m.span() for p in (_ADDRESS, ALIGN_LINE) for m in p.finditer(ch.text))
     found, k = [], 0
     for m in pattern.finditer(ch.text):
         a, b = m.span()

@@ -29,7 +29,8 @@ from xml.etree import ElementTree as ET
 APP_NAME = "Pagatica"
 CHAPTERS = {  # Made-up sample content, never real or personal data
     "01-arrival.md": "# Arrival\n\nThe ferry put Ada down at the end of the pier.\n\n"
-    "See [the lamp room](02-the-lamp-room.md).\n\n* * *\n\nA note.[^1]\n\n[^1]: The footnote.\n",
+    "See [the lamp room](02-the-lamp-room.md).\n\n* * *\n\n{: .center}\nKeep the light.\n\n"
+    "A note.[^1]\n\n[^1]: The footnote.\n",
     "02-the-lamp-room.md": "# The lamp room\n\nThe stairs turned eleven times.\n\n"
     "![The lens](pictures/lens.png)\n",
     "03-low-tide.txt": "The sea drew back.\nStill low.\n\n* * *\n\nLater & <then>.\n",
@@ -182,6 +183,7 @@ if out.is_file():
         check(
             "Footnote kept, tagged for pop-ups", 'id="fn-1"' in ch1 and 'epub:type="noteref"' in ch1
         )
+        check("Centred paragraph is centred", 'class="align-center first">Keep the light.<' in ch1)
         ch3 = zf.read("OEBPS/ch003.xhtml").decode()
         check(
             "Plain text escaped and split into paragraphs",
