@@ -244,6 +244,20 @@ def test_preview_draws_each_scene_break(window):
     assert len(seen) == len(SCENE_BREAKS) - len(SCENE_TEXT)
 
 
+@pytest.mark.parametrize("last", ["* * *", "    code", "- one\n- two"])
+@pytest.mark.parametrize("after", ["", "\n\nAfter."])
+def test_preview_shows_the_end_of_a_long_chapter(window, qapp, last, after):
+    window.show()  # Only a visible page is laid out in steps
+    window.set_stage("write")
+    story = "The rain did not stop until the last train had gone. " * 3 + "\n\n"
+    window.load_book(Book(chapters=[Chapter("One", story * 30 + last + after)]), None)
+    window.refresh_preview()
+    qapp.processEvents()
+    shown = list(blocks(window))
+    assert len(shown) > 31
+    assert [b.text() for b in shown if not b.layout().lineCount()] == []
+
+
 def test_design_fits_the_smallest_window(window, qapp):
     window.resize(window.minimumSize())
     window.set_stage("design")

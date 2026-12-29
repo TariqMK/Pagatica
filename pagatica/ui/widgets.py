@@ -513,6 +513,9 @@ class PageView(QTextBrowser):
                 fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
                 cur.setBlockFormat(fmt)
             block = block.next()
+        # Qt lays out a long page in steps. The changes above and in show_chapter stop that, and
+        # what they didn't touch, such as a scene break, stays blank. So lay it all out again.
+        self.document().markContentsDirty(0, self.document().characterCount())
 
     def _shown(self) -> list[_Shown]:
         found = []
