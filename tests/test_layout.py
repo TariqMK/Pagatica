@@ -21,6 +21,7 @@ from pagatica.styles import (
     epub_css,
     layout_steps,
 )
+from pagatica.ui import theme
 
 ADJUSTED = {
     "gap": "large",
@@ -174,6 +175,26 @@ def test_preview_margins_follow_the_device(window):
     assert margin() == 22 * PREVIEW_MARGINS["wide"]
     window.reader.devices.buttons["phone"].click()
     assert margin() == 16 * PREVIEW_MARGINS["wide"]
+
+
+def test_phone_screen_is_round_like_its_body(window):
+    window.load_book(Book(chapters=[Chapter("One", "text")]), None)
+    window.set_stage("design")
+    window.reader.devices.buttons["phone"].click()
+    frame = window.reader.frame
+    image = frame.grab().toImage()
+    scale = image.devicePixelRatio()
+    colours = theme.colors()
+
+    def colour(x, y):
+        return image.pixelColor(round(x * scale), round(y * scale)).name()
+
+    screen = frame.screen_rect
+    for inset, covered in ((6, True), (1, False)):  # In the bezel, then outside the round body
+        for x in (screen.left() + inset, screen.right() - inset):
+            for y in (screen.top() + inset, screen.bottom() - inset):
+                assert (colour(x, y) == colours.bezel) == covered
+    assert colour(screen.left() + 4, screen.center().y()) == colours.paper
 
 
 def test_title_page_stays_centred_in_the_preview(window):

@@ -4,6 +4,7 @@ and the bar that shows each chapter by its length."""
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -44,11 +45,28 @@ CHAPTER_MISSING = Qt.ItemDataRole.UserRole + 3  # How many of its pictures can't
 
 GROUP_START, GROUP_INSIDE, GROUP_END, GROUP_ALONE = "start", "inside", "end", "alone"
 
-# Reader screens, in logical pixels: (name, screen width, height / width, bezel, corner, margin)
+
+class Device(NamedTuple):
+    """A reader, in logical pixels."""
+
+    name: str
+    width: int  # Of the screen
+    ratio: float  # Screen height / width
+    bezel: int
+    corner: int  # Of the body
+    margin: int  # Beside the text
+    screen_corner: int = 3
+    top: int = 0  # Screen kept clear of text, for the island and the round corners
+    bottom: int = 0
+    island: tuple[int, int, int] | None = None  # Width, height, distance from the top
+
+
+# The phone has an iPhone's proportions. Its body corner is the screen corner plus the bezel, so
+# the two curves share a centre and the bezel is equally wide all the way round.
 DEVICES = {
-    "phone": ("Phone", 236, 2.05, 9, 26, 16),
-    "ereader": ("E-reader", 300, 1.36, 16, 14, 22),
-    "tablet": ("Tablet", 400, 1.33, 14, 18, 30),
+    "phone": Device("Phone", 236, 2.17, 9, 42, 16, 33, 36, 14, (74, 21, 8)),
+    "ereader": Device("E-reader", 300, 1.36, 16, 14, 22),
+    "tablet": Device("Tablet", 400, 1.33, 14, 18, 30),
 }
 DEFAULT_DEVICE = "ereader"
 
@@ -329,6 +347,29 @@ class Segmented(QFrame):
 # ---- Reader preview ---------------------------------------------------------------------------
 
 
+class ScreenCorners(QWidget):
+    """The bezel's inner corners, drawn over the page. The page is a rectangle, and a mask on it
+    would leave jagged edges."""
+
+    def __init__(self, frame: DeviceFrame):
+        super().__init__(frame)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _event):
+        frame = self.parent()
+        device = DEVICES[frame.device]
+        rect = frame.screen_rect.translated(-self.x(), -self.y())
+        # Just inside the body, so nothing shows past its own round corners.
+        grow, radius = device.bezel - 2, device.corner - 2
+        corners = QPainterPath()
+        corners.addRoundedRect(rect.adjusted(-grow, -grow, grow, grow), radius, radius)
+        screen = QPainterPath()
+        screen.addRoundedRect(rect, device.screen_corner, device.screen_corner)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillPath(corners.subtracted(screen), QColor(theme.colors().bezel))
+
+
 class DeviceFrame(QWidget):
     """A reader drawn around the preview. The screen width changes with the device, so the text
     reflows as it would on that kind of reader. The text size never scales with the drawing."""
@@ -337,10 +378,11 @@ class DeviceFrame(QWidget):
         super().__init__(parent)
         self.page = page
         page.setParent(self)
+        self.corners = ScreenCorners(self)
         self.device = DEFAULT_DEVICE
         self._margins = 1.0
         self.setMinimumSize(220, 300)
-        self._screen = QRectF()
+        self.screen_rect = QRectF()
 
     def set_device(self, key: str) -> None:
         self.device = key if key in DEVICES else DEFAULT_DEVICE
@@ -351,27 +393,31 @@ class DeviceFrame(QWidget):
     def set_margins(self, scale: float) -> None:
         """The space beside the text, as a multiple of the device's own margin."""
         self._margins = scale
-        self.page.document().setDocumentMargin(DEVICES[self.device][5] * scale)
+        self.page.document().setDocumentMargin(DEVICES[self.device].margin * scale)
 
     def resizeEvent(self, event):
         self._layout()
         super().resizeEvent(event)
 
     def _layout(self) -> None:
-        _name, width, ratio, bezel, _r, _m = DEVICES[self.device]
+        device = DEVICES[self.device]
+        bezel = device.bezel
         avail_w, avail_h = self.width() - 24, self.height() - 24
-        screen_w = min(width, avail_w - 2 * bezel)
-        screen_h = min(screen_w * ratio, avail_h - 2 * bezel)
+        screen_w = min(device.width, avail_w - 2 * bezel)
+        screen_h = min(screen_w * device.ratio, avail_h - 2 * bezel)
         screen_w = max(120, screen_w)
         x = (self.width() - screen_w) / 2
         y = max(12, (self.height() - screen_h) / 2 - 4)
-        self._screen = QRectF(x, y, screen_w, screen_h)
-        self.page.setGeometry(self._screen.toRect())
+        self.screen_rect = QRectF(x, y, screen_w, screen_h)
+        screen = self.screen_rect.toRect()
+        self.page.setGeometry(screen.adjusted(0, device.top, 0, -device.bottom))
+        self.corners.setGeometry(screen)
 
     def paintEvent(self, _event):
         c = theme.colors()
-        _name, _w, _ratio, bezel, radius, _m = DEVICES[self.device]
-        body = self._screen.adjusted(-bezel, -bezel, bezel, bezel)
+        device = DEVICES[self.device]
+        bezel, radius = device.bezel, device.corner
+        body = self.screen_rect.adjusted(-bezel, -bezel, bezel, bezel)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         _shadow(p, body, radius, 1.0 if not theme.is_dark() else 2.2)
@@ -380,7 +426,12 @@ class DeviceFrame(QWidget):
         p.drawRoundedRect(body, radius, radius)
         p.setBrush(QColor(c.paper))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(self._screen.adjusted(-1, -1, 1, 1), 3, 3)
+        p.drawRoundedRect(self.screen_rect, device.screen_corner, device.screen_corner)
+        if device.island:
+            w, h, top = device.island
+            x = self.screen_rect.center().x() - w / 2
+            p.setBrush(QColor("#000000"))
+            p.drawRoundedRect(QRectF(x, self.screen_rect.top() + top, w, h), h / 2, h / 2)
 
 
 class ReaderView(QWidget):
@@ -396,7 +447,7 @@ class ReaderView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 12)
         layout.setSpacing(8)
-        self.devices = Segmented([(k, v[0]) for k, v in DEVICES.items()], "pill")
+        self.devices = Segmented([(k, v.name) for k, v in DEVICES.items()], "pill")
         self.devices.setToolTip("The width of the reader's screen. The text reflows to fit it.")
         self.devices.changed.connect(self._device)
         top = QHBoxLayout()
