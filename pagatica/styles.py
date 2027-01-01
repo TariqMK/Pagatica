@@ -214,6 +214,7 @@ def epub_css(
     """The stylesheet written into the book. Readers may override fonts; layout stays."""
     s = get_style(key)
     v = _values(s, layout, rtl)
+    start = "right" if rtl else "left"
     space = v["heading_space"]
     # Title pages and the like stay centred whatever the chapters do.
     centred = "section.centred h1, " if v["heading_align"] != "center" else ""
@@ -248,10 +249,12 @@ def epub_css(
         "table { border-collapse: collapse; margin: 1em 0; }\n"
         "th, td { border: 1px solid #999; padding: 0.2em 0.5em; }\n"
         "ul, ol { margin: 0.5em 0 0.9em 1.2em; padding: 0; }\n"
-        "aside.footnote { font-size: 0.85em; }\n"
-        "aside.footnote p { margin: 0 0 0.4em 0; text-indent: 0; }\n"
-        "aside.first-note { clear: both; margin-top: 2.5em; padding-top: 0.8em; "
-        "border-top: 1px solid #999; }\n"
+        "section.notes { clear: both; font-size: 0.85em; margin-top: 2.5em; "
+        "padding-top: 0.8em; border-top: 1px solid #999; }\n"
+        "section.notes p { margin: 0 0 0.4em 0; text-indent: 0; }\n"
+        # The number hangs beside the note, so a second paragraph doesn't look like a new note
+        f"div.note {{ padding-{start}: 1.8em; }}\n"
+        f"span.note-number {{ display: inline-block; min-width: 1.8em; margin-{start}: -1.8em; }}\n"
         "a.footnote-ref, a.footnote-backref { text-decoration: none; }\n"
         "section.centred { text-align: center; margin-top: 25%; }\n"
         "section.centred p { text-indent: 0; margin: 0 0 1em 0; }\n"
@@ -308,6 +311,7 @@ def preview_css(
     """
     s = get_style(key)
     v = _values(s, layout, rtl)
+    start = "right" if rtl else "left"
     size = base_px * s.size_em
     lh = int(v["line"] / line_spacing * 100)
     align = f" text-align: {v['align']};" if v["align"] else ""
@@ -327,7 +331,10 @@ def preview_css(
         f"{_aligned()}"
         "p.first { text-indent: 0px; }\n"
         f"p.contents {{ text-indent: 0px; margin-bottom: {size * 0.6:.0f}px; }}\n"
-        f"p.inside {{ margin-{'right' if rtl else 'left'}: {size * 1.5:.0f}px; }}\n"
+        f"p.inside {{ margin-{start}: {size * 1.5:.0f}px; }}\n"
+        f"div.note {{ margin-{start}: {size * 0.85:.0f}px; }}\n"
+        "div.note p { text-indent: 0px; }\n"
+        f"div.note p.first {{ text-indent: {-size * 0.85:.0f}px; }}\n"
         "p.contents a { text-decoration: none; }\n"
         f"p.caption {{ text-indent: 0px; font-style: italic; font-size: {size * 0.85:.0f}px; }}\n"
         "a.missing-image, .missing-image { color: #b3402e; text-decoration: none; }\n"

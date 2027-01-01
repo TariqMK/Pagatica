@@ -181,7 +181,11 @@ if out.is_file():
         ch1 = zf.read("OEBPS/ch001.xhtml").decode()
         check("Link between files points to the chapter", 'href="ch002.xhtml"' in ch1)
         check(
-            "Footnote kept, tagged for pop-ups", 'id="fn-1"' in ch1 and 'epub:type="noteref"' in ch1
+            "Footnote at the end of the chapter, with a link back",
+            '<section class="notes">' in ch1
+            and 'href="#fn-1"' in ch1
+            and 'href="#fnref-1"' in ch1
+            and "noteref" not in ch1,
         )
         check("Centred paragraph is centred", 'class="align-center first">Keep the light.<' in ch1)
         ch3 = zf.read("OEBPS/ch003.xhtml").decode()

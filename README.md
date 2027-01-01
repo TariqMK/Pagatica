@@ -236,10 +236,10 @@ To change or remove a footnote:
 
 **Remove** takes out the note and every mark that leads to it. To put them back, press Ctrl+Z (⌘Z on macOS).
 
-The book numbers the notes of each chapter in reading order, so a number can differ from the one in the mark. In the reader, select a number to go to its note, and **↩︎** to go back.
+The book numbers the notes of each chapter in reading order, so a number can differ from the one in the mark. In the reader, select a number to go to its note, and **↩︎** to go back. A note that is used more than once has a numbered link for each place, such as **↩︎1** and **↩︎2**.
 
 > [!NOTE]
-> An EPUB has no fixed pages, so a note cannot stay at the bottom of a page. The book marks each note for a pop-up. An app without pop-ups goes to the note at the end of the chapter.
+> An EPUB has no fixed pages, so a note cannot stay at the bottom of a page. The notes are at the end of the chapter, under a line, and each has a link back to its place in the text. Some reading apps can still show a note in their own pop-up.
 
 ### Add and place a picture
 

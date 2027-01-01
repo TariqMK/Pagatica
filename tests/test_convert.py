@@ -6,6 +6,7 @@ import pytest
 
 from pagatica.book import TEXT, Chapter
 from pagatica.convert import ImageRegistry, chapter_body
+from pagatica.styles import epub_css, preview_css
 
 
 def body(chapter, **kw):
@@ -44,24 +45,25 @@ def test_footnote_ids_have_no_colons():
     assert 'id="fn-1"' in out and "fn:1" not in out
 
 
-EPUB = "{http://www.idpf.org/2007/ops}type"
-
-
-def test_footnotes_are_tagged_for_pop_ups_and_numbered_in_reading_order():
+def test_footnotes_end_the_chapter_with_links_back_and_no_pop_up_tags():
     md = "A[^b] c[^a] d[^b]\n\n[^a]: Last\n\n[^b]: First\n\n    - item\n\n* * *\n\nEnd"
     out = body(Chapter("One", md))
-    root = ET.fromstring(
-        '<div xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
-        f"{out.html}</div>"
-    )
+    root = parse(out.html)
     x = "{http://www.w3.org/1999/xhtml}"
-    refs = [a for a in root.iter(x + "a") if a.get(EPUB) == "noteref"]
+    refs = [a for a in root.iter(x + "a") if a.get("class") == "footnote-ref"]
     assert [(a.text, a.get("href")) for a in refs] == [
         ("1", "#fn-b"), ("2", "#fn-a"), ("1", "#fn-b")
     ]  # fmt: skip
-    notes = [n for n in root.iter(x + "aside") if n.get(EPUB) == "footnote"]
+    assert root[-1].tag == x + "section" and root[-1].get("class") == "notes"
+    notes = list(root[-1])
     assert [n.get("id") for n in notes] == ["fn-b", "fn-a"]
     assert "".join(notes[0].itertext()).split()[:3] == ["1.", "First", "item"]
+    ids = {e.get("id") for e in root.iter()}
+    back = [[a.get("href")[1:] for a in n.iter(x + "a")] for n in notes]
+    assert [len(b) for b in back] == [2, 1] and {i for b in back for i in b} <= ids
+    labels = [[a.text.lstrip("\u21a9\ufe0e") for a in n.iter(x + "a")] for n in notes]
+    assert labels == [["1", "2"], [""]]  # Numbered only when the note is used more than once
+    assert not any(tag in out.html for tag in ("epub:type", "role=", "<aside"))
     assert out.html.count("<hr/>") == 1  # Only the scene break
     assert out.notes == []
 
@@ -74,7 +76,13 @@ def test_footnote_without_a_number_in_the_text_is_kept_and_reported():
 
 def test_footnote_line_in_the_preview_is_not_a_scene_break():
     out = body(Chapter("One", "Text[^1]\n\n[^1]: Note"), preview=True).html
-    assert "<hr/>" not in out and '<a name="fn-1">' in out and "<aside" not in out
+    assert "<hr/>" not in out and '<a name="fn-1">' in out and "<section" not in out
+
+
+def test_notes_are_indented_from_the_side_where_lines_start():
+    for rtl, side in ((False, "left"), (True, "right")):
+        assert f"div.note {{ padding-{side}:" in epub_css("classic", rtl=rtl)
+        assert f"div.note {{ margin-{side}:" in preview_css("classic", "Georgia", 15, rtl=rtl)
 
 
 def test_links_between_imported_files_point_to_chapters():

@@ -300,17 +300,25 @@ def _place_pictures(body: str, preview_width: int | None) -> str:
 
 _NOTES = re.compile(r'<div class="footnote">\s*<hr/>\s*<ol>(.*?)</ol>\s*</div>', re.S)
 _NOTE = re.compile(r'<li id="(fn-[^"]*)">')
-_NOTE_REF = re.compile(r'<a class="footnote-ref" ')
 _BACKLINK = re.compile(
     r'(?:&#160;|\xa0)?<a class="footnote-backref" href="#([^"]*)"[^>]*>[^<]*</a>'
 )
 
 
-def _mark_footnotes(body: str, preview: bool, warnings: list[str]) -> str:
-    """Tags footnotes so that reading apps can show them in a pop-up.
+def _number_backlinks(note: str) -> str:
+    """Numbers the links back of a note used more than once, so they can be told apart."""
+    first, *more = _BACKLINK.finditer(note)
+    if not more:
+        return note
+    links = [m[0].removesuffix("</a>") + f"{n}</a>" for n, m in enumerate([first, *more], 1)]
+    return note[: first.start()] + " ".join(links) + note[more[-1].end() :]
 
-    Each note is an <aside>, which such apps leave out of the page. So the number and the line
-    above the notes are inside the asides, and nothing stays behind without them.
+
+def _mark_footnotes(body: str, preview: bool, warnings: list[str]) -> str:
+    """Puts the notes at the end of the chapter, under a line, each with a link back.
+
+    They have no footnote or noteref tags. With those, some reading apps show the notes in a
+    pop-up and leave them out of the page.
     """
     m = _NOTES.search(body)
     if not m:
@@ -324,28 +332,23 @@ def _mark_footnotes(body: str, preview: bool, warnings: list[str]) -> str:
             label = html.unescape(at.removeprefix("fn-"))
             warnings.append(f"Footnote [^{label}] has no number in the text.")
             note = _BACKLINK.sub("", note).replace("<p></p>", "")
-        elif not preview:
-            note = note.replace(
-                '<a class="footnote-backref" ', '<a class="footnote-backref" role="doc-backlink" '
-            )
-        lead = f'<span class="note-number">{number}.</span> '
+        else:
+            note = _number_backlinks(note)
+        lead = f'<span class="note-number">{number}. </span>'
         note, found = re.subn(r"^<p(?: class=\"first\")?>", f'<p class="first">{lead}', note)
         if not found:
             note = f'<p class="first">{lead}</p>\n{note}'
         if preview:  # Qt finds a place in the page by the name of a link
             note = note.replace('<p class="first">', f'<p class="first"><a name="{at}"></a>', 1)
-            notes.append(note)
+            notes.append(f'<div class="note">\n{note}\n</div>')
         else:
-            first = " first-note" if number == 1 else ""
-            notes.append(
-                f'<aside epub:type="footnote" role="doc-footnote" class="footnote{first}" '
-                f'id="{at}">\n{note}\n</aside>'
-            )
+            notes.append(f'<div class="note" id="{at}">\n{note}\n</div>')
     inner = "\n".join(notes)
     if preview:  # With a class the line isn't taken for a scene break
-        return f'{body[: m.start()]}<hr class="notes"/>\n{inner}{body[m.end() :]}'
-    body = f"{body[: m.start()]}{inner}{body[m.end() :]}"
-    return _NOTE_REF.sub('<a class="footnote-ref" epub:type="noteref" role="doc-noteref" ', body)
+        inner = f'<hr class="notes"/>\n{inner}'
+    else:  # The line is the section's border, because an <hr> would get the scene break's look
+        inner = f'<section class="notes">\n{inner}\n</section>'
+    return f"{body[: m.start()]}{inner}{body[m.end() :]}"
 
 
 _ALIGNED = {"p", "li", "dt", "dd", *HEADINGS}
