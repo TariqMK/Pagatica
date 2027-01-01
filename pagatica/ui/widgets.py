@@ -364,7 +364,7 @@ class ChapterEditor(QPlainTextEdit):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.setTabChangesFocus(True)
-        font = theme.ui_font(delta=1)
+        font = theme.with_symbols(theme.ui_font(delta=1))
         self.setFont(font)
         self.document().setDocumentMargin(4)
         self.takes_pictures = True  # Off for plain text chapters

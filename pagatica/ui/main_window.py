@@ -112,6 +112,7 @@ from .find_bar import FindBar, Finder
 from .footnote_bar import FootnoteBar
 from .picture_bar import PictureBar
 from .spell import SpellCheck
+from .symbols import SymbolPanel
 from .widgets import (
     CHAPTER_ID,
     CHAPTER_WORDS,
@@ -419,6 +420,7 @@ class MainWindow(QMainWindow):
         self.appearance_actions[theme.appearance()].setChecked(True)
 
         self._build_format_actions()
+        self.symbol_panel: SymbolPanel | None = None  # Made when first opened
 
         self.logs_action = a("View Logs", self.view_logs)
         self.logs_action.setToolTip(f"Show the log file in {file_manager_name()}")
@@ -486,6 +488,7 @@ class MainWindow(QMainWindow):
         self.link_action = a("Link…", self.insert_link, "Ctrl+K", "link")
         self.footnote_action = a("Footnote…", self.edit_footnote, "Ctrl+Alt+F", "superscript")
         self.picture_action = a("Picture…", self.insert_picture, "Ctrl+Shift+P", "image")
+        self.symbol_action = a("Symbol…", self.show_symbols, "Ctrl+Shift+Y", "omega")
         self.format_actions = [
             self.bold_action,
             self.italic_action,
@@ -499,6 +502,7 @@ class MainWindow(QMainWindow):
             self.link_action,
             self.footnote_action,
             self.picture_action,
+            self.symbol_action,
         ]
         for act in self.format_actions:
             tip = act.text().rstrip("…")
@@ -537,7 +541,13 @@ class MainWindow(QMainWindow):
         fmt.addActions(list(self.align_actions.values()))
         fmt.addSeparator()
         fmt.addActions(
-            [self.break_action, self.link_action, self.footnote_action, self.picture_action]
+            [
+                self.break_action,
+                self.link_action,
+                self.footnote_action,
+                self.picture_action,
+                self.symbol_action,
+            ]
         )
 
         book = bar.addMenu("&Book")
@@ -774,7 +784,8 @@ class MainWindow(QMainWindow):
         self.chapter_title = QLineEdit(objectName="chapterTitle")
         self.chapter_title.setFrame(False)
         self.chapter_title.setPlaceholderText("Chapter title")
-        self.chapter_title.setFont(theme.ui_font(delta=9, weight=QFont.Weight.Medium))
+        title_font = theme.ui_font(delta=9, weight=QFont.Weight.Medium)
+        self.chapter_title.setFont(theme.with_symbols(title_font))
         self.chapter_title.setAccessibleName("Chapter title")
         self.chapter_title.textEdited.connect(self.on_chapter_title_edited)
         self.chapter_title.returnPressed.connect(lambda: self.editor.setFocus())
@@ -878,7 +889,13 @@ class MainWindow(QMainWindow):
         bar.addActions(list(self.align_actions.values()))
         bar.addSeparator()
         bar.addActions(
-            [self.break_action, self.link_action, self.footnote_action, self.picture_action]
+            [
+                self.break_action,
+                self.link_action,
+                self.footnote_action,
+                self.picture_action,
+                self.symbol_action,
+            ]
         )
         return bar
 
@@ -1424,6 +1441,11 @@ class MainWindow(QMainWindow):
             #formatBar QToolButton:disabled {{ background: transparent; color: {c.muted}; }}
             #formatBar #qt_toolbar_ext_button {{ padding: 0; min-width: {FormatBar.MORE - 2}px; }}
             #formatBar::separator {{ background: {c.hair}; width: 1px; margin: 4px 6px; }}
+            #symbolPanel {{ background: {c.card}; border: 1px solid {c.hair}; }}
+            #symbolList {{ background: transparent; }}
+            #symbolPanel QToolButton {{ border: 1px solid transparent; border-radius: 6px;
+                background: transparent; color: {c.ink}; }}
+            #symbolPanel QToolButton:focus {{ background: {c.seg}; border-color: {c.accent}; }}
             #headingButton {{ padding: 4px 8px; background: {c.seg}; }}
             #headingButton::menu-indicator {{ image: none; width: 0; }}
             #desk {{ background: qradialgradient(cx:0.5, cy:0.42, radius:0.85, fx:0.5, fy:0.4,
@@ -1797,6 +1819,8 @@ class MainWindow(QMainWindow):
         for act in self.format_actions:
             act.setEnabled(on)
         self.heading_button.setEnabled(on)
+        # A symbol is an ordinary character, so plain text chapters can have it too
+        self.symbol_action.setEnabled(self._takes_symbols() and self.stage == "write")
         self.editor.takes_pictures = markdown
         self.refresh_picture_bar()
         self.refresh_footnote_bar()
@@ -1836,6 +1860,27 @@ class MainWindow(QMainWindow):
         url, ok = QInputDialog.getText(self, "Insert Link", "Web address:", text="https://")
         if ok and url.strip() not in ("", "https://", "http://"):
             self._apply_edit(text, formatting.insert_link(text, start, end, url))
+        self.editor.setFocus()
+
+    def _takes_symbols(self) -> bool:
+        ch = self.chapter(self.current_id)
+        return ch is not None and not matter.is_automatic(ch)
+
+    def show_symbols(self):
+        """Opens the symbols under their button, or under » when the button is hidden there."""
+        if not self._takes_symbols():
+            return
+        if self.symbol_panel is None:
+            self.symbol_panel = SymbolPanel(self)
+            self.symbol_panel.chosen.connect(self.insert_symbol)
+        button = self.format_bar.widgetForAction(self.symbol_action)
+        self.symbol_panel.open_under(button if button.isVisible() else self.format_bar.more)
+
+    def insert_symbol(self, symbol: str):
+        """Puts the symbol at the cursor, in place of any selected text."""
+        if self._takes_symbols():
+            self.editor.textCursor().insertText(symbol)
+            self.editor.ensureCursorVisible()
         self.editor.setFocus()
 
     def edit_footnote(self):

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .fonts import BookFont
 from .formatting import SIDES
+from .symbols import FONT_NAME
 
 
 @dataclass(frozen=True)
@@ -210,6 +211,7 @@ def epub_css(
     font: BookFont | None = None,
     layout: dict[str, str] | None = None,
     rtl: bool = False,
+    symbols: bool = False,
 ) -> str:
     """The stylesheet written into the book. Readers may override fonts; layout stays."""
     s = get_style(key)
@@ -220,7 +222,9 @@ def epub_css(
     centred = "section.centred h1, " if v["heading_align"] != "center" else ""
     centred += "section.centred p, section.centred li" if v["align"] else ""
     centred = centred.removesuffix(", ")
-    family = f'"{font.name}", {font.generic}' if font else s.family
+    # The symbol font comes after the letters' own font, so it only fills that font's gaps.
+    extra = f', "{FONT_NAME}"' if symbols else ""
+    family = f'"{font.name}"{extra}, {font.generic}' if font else s.family + extra
     return (
         '@charset "utf-8";\n'
         f"body {{ font-family: {family}; font-size: {s.size_em}em; "
@@ -244,7 +248,7 @@ def epub_css(
         "text-indent: 0; margin-top: 0.4em; }\n"
         "h1, h2, h3, h4, hr { clear: both; }\n"
         "figure, .image { text-align: center; margin: 1em 0; text-indent: 0; }\n"
-        "pre, code { font-family: monospace; font-size: 0.9em; }\n"
+        f"pre, code {{ font-family: monospace{extra}; font-size: 0.9em; }}\n"
         "pre { white-space: pre-wrap; margin: 1em 0; }\n"
         "table { border-collapse: collapse; margin: 1em 0; }\n"
         "th, td { border: 1px solid #999; padding: 0.2em 0.5em; }\n"
@@ -321,7 +325,7 @@ def preview_css(
         f"line-height: {lh}%;{align} }}"
     )
     return (
-        f"body {{ font-family: '{body_family}'; font-size: {size:.1f}px; }}\n"
+        f"body {{ font-family: '{body_family}', '{FONT_NAME}'; font-size: {size:.1f}px; }}\n"
         f"h1 {{ font-size: {size * v['heading_size']:.0f}px; font-weight: normal; "
         f"text-align: {v['heading_align']}; "
         f"margin-top: {space:.0f}px; margin-bottom: {space:.0f}px; }}\n"

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import matter
+from . import matter, symbols
 from .book import Book, chapter_labels
 from .convert import IMAGE_TYPES, ImageRegistry, _escape, _escape_attr, chapter_body, nested_items
 from .fonts import MEDIA_TYPES, VARIANT_CSS, get_font, variants_used
@@ -193,7 +193,19 @@ def build_files(
                 f'@font-face {{ font-family: "{font.name}"; font-weight: {weight}; '
                 f'font-style: {style}; src: url("{href}"); }}\n'
             )
-    css = epub_css(book.style, font, book.layout, is_rtl(lang))
+    pages = [data.decode() for name, data in content.items() if name.endswith(".xhtml")]
+    with_symbols = symbols.need_font(pages)
+    if with_symbols:
+        try:
+            content["fonts/symbols.ttf"] = symbols.font_file().read_bytes()
+        except OSError as exc:
+            raise ExportError(f"Can't read the symbol font: {exc.strerror}.") from exc
+        manifest.append('<item id="font-symbols" href="fonts/symbols.ttf" media-type="font/ttf"/>')
+        font_faces += (
+            f'@font-face {{ font-family: "{symbols.FONT_NAME}"; font-weight: normal; '
+            'font-style: normal; src: url("fonts/symbols.ttf"); }\n'
+        )
+    css = epub_css(book.style, font, book.layout, is_rtl(lang), with_symbols)
     if any(matter.is_automatic(ch) for ch in book.chapters):
         css += CONTENTS_CSS
     if any(matter.is_section(ch) for ch in book.chapters):

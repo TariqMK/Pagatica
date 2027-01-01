@@ -568,3 +568,56 @@ def test_choosing_a_cover_colour(window, tmp_path):
     assert window.cover_colours.isHidden()
     window.remove_cover()
     assert not window.cover_colours.isHidden() and dots["navy"].isChecked()
+
+
+def test_a_symbol_goes_in_at_the_cursor(window, qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from pagatica.symbols import GROUPS
+
+    window.load_book(Book(chapters=[Chapter("One", "🙂 ab cd")]), None)
+    window.resize(1400, 800)
+    window.show()
+    qapp.processEvents()
+    cur = window.editor.textCursor()
+    cur.setPosition(4)  # Qt counts the emoji as two
+    window.editor.setTextCursor(cur)
+    window.symbol_action.trigger()
+    panel = window.symbol_panel
+    assert panel.isVisible() and panel.name_label.text() == "Em dash"
+    for _ in range(2):  # Past the second row of punctuation
+        QTest.keyClick(panel.focusWidget(), Qt.Key.Key_Down)
+    assert panel.name_label.text() == "Copyright"
+    QTest.keyClick(panel.focusWidget(), Qt.Key.Key_Return)
+    assert not panel.isVisible()
+    assert window.book.chapters[0].text == "🙂 a©b cd"
+    window.editor.undo()
+    assert window.book.chapters[0].text == "🙂 ab cd"
+
+    cur.select(cur.SelectionType.Document)  # It replaces what is selected
+    window.editor.setTextCursor(cur)
+    window.symbol_action.trigger()
+    QTest.mouseClick(panel.buttons()[2], Qt.MouseButton.LeftButton)
+    assert window.book.chapters[0].text == "…"
+
+    window.symbol_action.trigger()  # The keys reach the last symbol, and it scrolls into view
+    for _ in panel.rows:
+        QTest.keyClick(panel.focusWidget(), Qt.Key.Key_Down)
+    last = panel.focusWidget()
+    assert last is panel.rows[-1][0]
+    top = last.mapTo(panel.scroll.viewport(), last.rect().topLeft())
+    assert panel.scroll.viewport().rect().contains(top)
+    panel.close()
+    assert len(panel.buttons()) == sum(len(group) for _, group in GROUPS)
+
+
+def test_symbols_work_in_plain_text_but_not_in_automatic_pages(window):
+    from pagatica.book import TEXT
+    from pagatica.matter import is_automatic
+
+    window.load_book(Book(chapters=[Chapter("One", "a", format=TEXT)]), None)
+    assert window.symbol_action.isEnabled() and not window.bold_action.isEnabled()
+    window.add_page("contents")
+    assert is_automatic(window.chapter(window.current_id))
+    assert not window.symbol_action.isEnabled()

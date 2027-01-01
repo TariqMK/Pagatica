@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
+    QFontInfo,
     QFontMetricsF,
     QGuiApplication,
     QIcon,
@@ -21,6 +22,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .. import symbols
 from ..fonts import VARIANTS, get_font
 from ..paths import asset
 
@@ -97,6 +99,20 @@ def book_font_family(key: str) -> str | None:
         if variant == "Regular" and names:
             family = names[0]
     return family
+
+
+@cache
+def symbol_family() -> str:
+    """Loads the symbol font into Qt. Returns its family name."""
+    QFontDatabase.addApplicationFont(str(symbols.font_file()))
+    return symbols.FONT_NAME
+
+
+def with_symbols(font: QFont) -> QFont:
+    """The font, with the symbol font for the characters it doesn't have."""
+    # The real name: Qt would pass over an alias such as "Sans Serif" and use the symbol font
+    font.setFamilies([QFontInfo(font).family(), symbol_family()])
+    return font
 
 
 def line_spacing(family: str) -> float:
@@ -260,6 +276,7 @@ def install(app: QApplication) -> None:
     if app.style().name().lower() != "fusion":
         app.setStyle("Fusion")
     app.setPalette(app_palette())
+    symbol_family()  # The preview names it in its stylesheet
 
 
 # ---- Icons ------------------------------------------------------------------------------------

@@ -196,6 +196,7 @@ Select the text, then select a button in the formatting bar or an item in the **
 | Link | Ctrl+K | ⌘K |
 | Footnote | Ctrl+Alt+F | ⌥⌘F |
 | Picture | Ctrl+Shift+P | ⇧⌘P |
+| Symbol | Ctrl+Shift+Y | ⇧⌘Y |
 | Find and replace | Ctrl+F | ⌘F |
 
 **Quote** has a button and a menu item but no shortcut. To open the book details in **Publish** from the keyboard, press Ctrl+Shift+D (⇧⌘D on macOS).
@@ -205,7 +206,20 @@ In a narrow window, some buttons do not fit in the formatting bar. Select **»**
 To hide the reader while you write, select **View > Show Preview While Writing**.
 
 > [!NOTE]
-> The formatting bar is off for chapters set to **Plain text**. Plain text has no formatting.
+> In chapters set to **Plain text**, only the symbol button works. Plain text has no formatting.
+
+### Add a symbol
+
+1. Put the cursor where you want the symbol.
+2. Select the symbol button (**Ω**) in the formatting bar, or **Format > Symbol…**.
+3. Select a symbol. You can also use the arrow keys, then press Return.
+
+The panel has 288 symbols: punctuation, signs such as © and §, currency, fractions, maths, Greek letters, arrows, ticks and stars, ornaments, music, chess and more. Scroll down to see them all. If text is selected, the symbol replaces it.
+
+Few fonts have all of these. When a book uses a symbol that a font could lack, Pagatica adds its own small symbol font (49 KB) to the EPUB. The letters keep the font you chose.
+
+> [!NOTE]
+> If a reading app replaces the fonts of the book with its own, that app decides how a symbol looks.
 
 ### Align text left, centre or right
 

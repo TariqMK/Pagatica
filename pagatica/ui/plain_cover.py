@@ -52,7 +52,7 @@ def paint(p: QPainter, cover: QRectF, book: Book, spine: float = 0) -> None:
     family = family or theme.serif_family()
 
     def font(size: float, italic: bool = False) -> QFont:
-        f = QFont(family)
+        f = theme.with_symbols(QFont(family))
         f.setPixelSize(max(1, round(size)))
         f.setItalic(italic)
         return f
