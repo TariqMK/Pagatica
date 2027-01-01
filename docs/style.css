@@ -215,6 +215,7 @@ h1 { font-size: 64px; line-height: 1.05; letter-spacing: -0.02em; font-weight: 6
 .page sup { font-size: max(0.7em, 11px); line-height: 0; }
 .page .break { text-align: center; text-indent: 0; margin: 10px 0; }
 .page .note { font-size: 0.8em; text-indent: 0; color: var(--ink-soft); margin-top: 14px; padding-top: 8px; border-top: 1px solid rgba(232, 228, 220, 0.15); }
+.page .note .back { color: var(--accent); }
 .w-preview .page { font-size: 13.5px; line-height: 1.5; }
 .w-preview .page::after { content: ""; }
 #pv-typed:empty { display: none; }
