@@ -27,7 +27,7 @@ A section holds the chapters that follow it, such as the chapters of **Part One*
 
 ### Format without typing Markdown
 
-Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, underline, headings, quotes, lists, scene breaks, links and footnotes, and puts text on the left, in the centre or on the right. Pagatica writes the Markdown for you, so the file stays plain text.
+Use the formatting bar above the chapter text, or the **Format** menu. It adds bold, italic, underline, headings, quotes, lists, scene breaks, links and footnotes, and puts text on the left, in the centre or on the right. It also has a panel of 288 symbols, such as ½, →, ★ and ♞. Pagatica writes the Markdown for you, so the file stays plain text.
 
 ### See the chapter on a reader as you type
 
@@ -58,7 +58,7 @@ The **Contents** page lists your sections and chapters as links and follows ever
 
 **Scene break.** Pick the mark for every scene break in the book: **Asterisks**, **Dots**, **Three diamonds**, **Short line**, **Diamond**, **Dotted centre** or **Open circle**.
 
-**Font.** Pick one of 10 fonts made for reading: Literata, EB Garamond, Libre Baskerville, Crimson Pro, Lora, Merriweather, Source Serif 4, Alegreya, Atkinson Hyperlegible and OpenDyslexic. Pagatica puts the font in the book, so the book looks the same in every reader. The book carries only the styles it uses, such as italic or bold. **Reader's default** puts no font in the book.
+**Font.** Pick one of 10 fonts made for reading: Literata, EB Garamond, Libre Baskerville, Crimson Pro, Lora, Merriweather, Source Serif 4, Alegreya, Atkinson Hyperlegible and OpenDyslexic. Pagatica puts the font in the book, so the book looks the same in every reader. The book carries only the styles it uses, such as italic or bold. **Reader's default** leaves the choice of font to the reading app. A book with rare symbols also carries a small [symbol font](#add-a-symbol).
 
 > [!NOTE]
 > Some readers let people choose their own font, text size, spacing and margins. Their choice replaces the ones in the book.
@@ -492,6 +492,10 @@ Check a finished file: `pagatica --epubcheck book.epub`. The exit code is 0 for 
     .venv/bin/python assets/make_screenshots.py
 
 It builds a made-up book in a temporary folder and saves light and dark pictures of the real window to `assets/screenshots/`. Add `--version v1.2.0` to show a release number. To rebuild the app icon, banner, social card and brand board after a change to `assets/icon/pagatica.svg` or `assets/brand.json`, run `.venv/bin/python assets/make_assets.py`. It also refreshes the copies the website uses in `docs/`.
+
+The symbols are listed in `pagatica/symbols.py`. After a change to the list, rebuild the symbol font. This needs [uv](https://docs.astral.sh/uv/) and downloads the Noto fonts:
+
+    uv run --no-project --with fonttools python assets/make_symbol_font.py
 
 </details>
 
